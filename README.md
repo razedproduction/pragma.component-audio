@@ -64,8 +64,11 @@ everything else to the ecosystem's rules, slice by slice.
   simulation per emitter (not per voice), occlusion every tick in parallel on the engine's pool,
   reflections and pathing as budgeted background jobs, reflections mixed in the Ambisonic domain
   with shared FFTs.
-- **Physical sound** ([docs/physics.md](docs/physics.md)). Coupled with the physics engine
-  through a data contract: its colliders are the acoustic geometry (no second scene), its contact
+- **Physical sound that scales with the physics** ([docs/physics.md](docs/physics.md)). A plain
+  rigid-body world already sounds physical; each advanced solver the developer enables (fracture,
+  fluids, FEM modes, atmosphere, sub-step contacts) upgrades the matching sound, and nothing breaks
+  when it is off — every phenomenon has levels, resolved from what the physics provides. Coupled
+  with the physics engine through a data contract: its colliders are the acoustic geometry (no second scene), its contact
   events drive modal synthesis (analytic or FEM modes, Hertz impact pulses, friction and rolling
   excitation), events land sample-accurately from their time inside the physics step, a
   propagation delay line gives arrival time and Doppler, the atmosphere gives the speed of sound

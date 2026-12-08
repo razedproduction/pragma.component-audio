@@ -17,8 +17,10 @@ The goals, in order of priority when they conflict:
 3. **Speed.** Steady-state ticks and blocks allocate nothing; simulation runs in parallel on the
    engine's pool; cost scales with what is audible, not with what exists (virtual voices,
    audibility-ranked simulation).
-4. **Physical fidelity.** Sound is computed from the physics world (#33): contacts synthesize
-   it, colliders and materials propagate it, motion delays and shifts it, media colour it. The
+4. **Physical fidelity, scaled.** Sound is computed from the physics world (#33): contacts
+   synthesize it, colliders and materials propagate it, motion delays and shifts it, media colour
+   it — at the level of each phenomenon that the developer asks for and the enabled physics
+   solvers support (#41, `docs/physics.md` §1.1). The
    acoustics and DSP compute what Steam Audio computes, proven by its C++ goldens (#7).
 5. **The ecosystem's rules.** Pure Rust, no `unsafe` outside the device crate, no panics, typed
    errors, layered crates, determinism, every property checked in CI.
@@ -158,7 +160,7 @@ Tasks registered in the engine's `FrameGraph` (resources declared, so ordering m
 
 | Task | Reads | Writes | Work |
 |---|---|---|---|
-| `audio.physics` | `PhysicsFrame` (after `physics.events`) | `AudioWorld` | validate events, cull contacts by energy, merge per pair, classify, start / update / release synthesized contact voices with sample-accurate times (#35); body states → emitters; media, atmosphere, geometry version (`docs/physics.md` §3–4) |
+| `audio.physics` | `PhysicsFrame` (after `physics.events`) | `AudioWorld` | resolve the levels of physical sound against `PhysicsCapabilities` (#41); validate events, cull contacts by energy, merge per pair, classify, start / update / release synthesized contact voices with sample-accurate times (#35); body states → emitters; media, atmosphere, geometry version (`docs/physics.md` §3–4) |
 | `audio.apply` | `AudioInbox` | `AudioWorld` | validate and apply commands; poll executor handles (clips, scene builds, bakes); collect background results; swap scenes at their fixed tick |
 | `audio.direct` | `AudioWorld` (listener), the `AcousticRayTracer` (physics world or BVH) | `DirectResults` | rank emitters by audibility, `parallel_for` the direct simulator over the top `max_simulated_emitters` |
 | `audio.indirect` | `AudioWorld`, `DirectResults` | `IndirectState` | if no job is in flight and `indirect_period` has passed: snapshot, spawn the Background job |
@@ -375,12 +377,18 @@ in a game it is the same API on the executor.
 
 ## 11. Settings, reports, profiling, replay, debugging
 
+- **Physical sound levels** (M3 structure, M6 all phenomena; DECISIONS #41):
+  `PhysicalSoundSettings` (preset or a level per phenomenon) resolved against the reported
+  `PhysicsCapabilities` and the build features in `audio.physics`; three layers of quality, each
+  only able to lower the one before: the developer's request → what physics provides → the CPU
+  quality ladder.
 - **Settings** (M3): `AudioSettings` (mixing rate, block size, voices, emitters, layout, HRTF,
   simulation budgets and rates, quality preset `Low/Medium/High/Ultra`, seed, determinism) and
   `AudioLimits`. Changing them at run time: values that fit the preallocated shapes apply at a
   tick; others rebuild the mixer off the output thread and swap it with a crossfade.
 - **Reports**: `AudioReport` per tick (counters from §5.5 and §10, timings of the tasks, real /
-  virtual voice counts, simulation stats); `MixerCounters` read from atomics.
+  virtual voice counts, simulation stats, the requested and effective level of each physical
+  phenomenon with what capped it); `MixerCounters` read from atomics.
 - **Profiling** (M3, M9): `tracing` spans and the `puffin` feature of pragma_core for the tasks
   and jobs; the output thread records block timings into a fixed ring read by the game side.
 - **Replay** (M9): `AudioRecorder` writes commands, settings, recorded decisions and device events;

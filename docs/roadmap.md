@@ -26,7 +26,7 @@ milestones that need it, so the first sound plays before the propagation is fork
 - [x] Checks: `deny.toml`, `tools/audit_workspace.py`, CI on Windows and Linux (fmt, clippy, tests,
       docs, each facade feature, MSRV, cargo-deny, audit)
 - [x] Design: architecture, the fork plan with the measured defects of steam-audio-rust, the
-      decision log #1–#40, this roadmap; Apache-2.0 + NOTICE
+      decision log #1–#41, this roadmap; Apache-2.0 + NOTICE
 - [x] The physics coupling contract (`docs/physics.md`): what audio needs from the physics engine,
       the data and traits, the frame-graph order, synthesis, timing, media, failures
 
@@ -40,8 +40,11 @@ milestones that need it, so the first sound plays before the propagation is fork
       `loom` models; the Speex resampler moved from the SOFA reader
 - [ ] Ids (`EmitterId`, `VoiceId`, `BusId`, …), `AudioCommands` with validation, `AudioSettings`,
       `AudioLimits`, the sample clock
-- [ ] The physics contract types (`PhysicsFrame`, `ContactEvent`, `BodyState`, `AcousticMaterial`,
-      `Atmosphere`, media, structural and fluid events) with validation
+- [ ] The physics contract types (`PhysicsFrame`, `PhysicsCapabilities`, `ContactEvent`,
+      `BodyState`, `AcousticMaterial`, `Atmosphere`, media, structural and fluid events) with
+      validation; optional fields and sections as the capabilities say
+- [ ] `PhysicalSoundSettings` and the level resolution (`docs/physics.md` §1.1) with the
+      exhaustive table test over presets × capability sets
 
 **Done when** the forked core passes its parity at upstream tolerances and the exchange kit
 passes `loom`.
@@ -109,6 +112,8 @@ corners, and a failing or late job is never audible as a glitch.
 
 ## M6 — Physical sound (0.6.0)
 
+- [ ] Every phenomenon at every level of `docs/physics.md` §1.1, re-resolved when capabilities
+      change at run time; contact level 1 (clips) works without the `synth` feature
 - [ ] `audio.physics` task: `PhysicsFrame` in, validation, culling by energy, merging per pair,
       classification (impact / sliding / rolling), emitters on bodies, interpolated kinematics
 - [ ] Sample-accurate event scheduling with a fixed latency (#35); discontinuity handling
@@ -122,7 +127,8 @@ corners, and a failing or late job is never audible as a glitch.
       Doppler within 0.5 %, 10 000 contacts per tick for 60 s with bounded task time
 
 **Done when** a scripted physics scene (a box dropped on a metal plate, sliding down a wooden
-ramp, rolling into water) sounds as it moves — different for every mass, speed, material and
+ramp, rolling into water) sounds right with the base set alone and better with each optional
+capability switched on at run time, and at full capabilities sounds as it moves — different for every mass, speed, material and
 shape — with no recorded clip, deterministic on 1 and N workers.
 
 ## M7 — Devices, streaming, codecs (0.7.0)
@@ -183,5 +189,6 @@ capture, plugin hosting (VST/CLAP), the C API of Steam Audio, Steam Audio's GPU 
 | R6: divergence from steam-audio-rust makes upstream fixes hard to take | upstream module structure kept (`docs/fork.md` §3), fork header per file, numerical fixes go upstream first (#6) |
 | R7: the 5.3 MB built-in HRTF and ~13 MB of goldens inflate the repository | goldens per slice only, `.gitattributes` binary; the HRTF behind a feature; LFS if the repository passes 100 MB |
 | R9: the pragma physics component does not exist yet, or cannot provide query snapshots or sub-step contact times | the contract is audio-side traits and data (#40); everything up to M7 works with the forked BVH and game-fed events; the bridge's BVH mirror covers missing snapshots; `docs/physics.md` is written to be designed against |
+| R11: the sound changes audibly when a solver is toggled during play | levels switch only for new sounds; the table test and the toggle fuzz of `docs/physics.md` §6; `AudioReport` says why |
 | R10: synthesized sounds sound "synthetic" | recorded layers per material pair (#34); FEM modes from the physics pipeline; listening tests against recordings of the M6 scene |
 | R8: scope creep ("the audio engine could also do events/music/voice chat") | "Out of scope" + DECISIONS #1 |

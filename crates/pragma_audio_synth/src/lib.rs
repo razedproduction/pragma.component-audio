@@ -13,6 +13,11 @@
 //! - **Contact voices**: one per contact pair, radiating each body's modes from that body's
 //!   emitter; loudness from the physical impact energy.
 //!
+//! Synthesis is levels 2–3 of the contact, structure and fluid phenomena: it runs only where the
+//! developer asks for it and the physics provides its data (material mechanics, collider
+//! shapes, modal assets); below that, the same events play recorded clips without this crate
+//! (`docs/physics.md` §1.1, DECISIONS.md #41).
+//!
 //! Generators follow the DSP crate's effect contract: created with `try_new` (allocating
 //! everything), processing a block afterwards never allocates, locks or fails; noise is seeded
 //! from the contact, so a session renders the same on any number of workers (DECISIONS.md #22).

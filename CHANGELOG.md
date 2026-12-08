@@ -14,6 +14,9 @@ All notable changes to this project are documented here. The format follows
   the contract types and the `AcousticRayTracer` trait, contact sound synthesis, sample-accurate
   event timing, propagation delay and Doppler, ISO 9613-1 air absorption, media, the bridge crate.
 - `pragma_audio_synth` (layer 3) and the facade feature `synth`.
+- Design: physical sound scales with the physics (DECISIONS #41): a rigid-body base set is all
+  audio requires; every phenomenon has levels 0–3 resolved from the developer's request, the
+  physics' reported capabilities and the build features (`docs/physics.md` §1.1).
 
 ### Changed
 
