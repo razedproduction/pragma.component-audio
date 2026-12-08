@@ -1,0 +1,45 @@
+[package]
+name = "pragma_audio"
+description = "A fast, fault-tolerant spatial audio engine for pragma.core-based games: HRTF, occlusion, reflections and pathing from a reworked pure-Rust Steam Audio"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "Apache-2.0"
+authors.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+# Unpublished until the API review (DECISIONS.md #4).
+publish = false
+
+[features]
+default = ["acoustics", "synth", "sofa", "assets", "device"]
+# Geometry-aware propagation: occlusion, transmission, reflections, pathing, baking. Without it,
+# sources get distance attenuation, air absorption, directivity and HRTF only.
+acoustics = ["dep:pragma_audio_acoustics"]
+# Physically based synthesis of contact, structural and fluid sounds (docs/physics.md).
+# Without it, physics events can still trigger recorded clips.
+synth = ["dep:pragma_audio_synth", "pragma_audio_mixer/synth"]
+# GPU acceleration on pragma_rhi: baking, real-time reflections, long-tail convolution
+# (docs/gpu.md). Off by default; every workload also runs on the CPU.
+gpu = ["acoustics", "dep:pragma_audio_gpu"]
+# HRTFs from SOFA files. Without it, the built-in HRTF and Steam Audio's `.hrtf` files only.
+sofa = ["pragma_audio_dsp/sofa"]
+# Decoding and streaming of sound files. Without it, the game hands in decoded PCM.
+assets = ["dep:pragma_audio_assets"]
+# Operating-system output devices. Without it, the game drives the mixer from its own device
+# layer through the pull API, or renders offline.
+device = ["dep:pragma_audio_device"]
+
+[dependencies]
+pragma_audio_core = { workspace = true }
+pragma_audio_dsp = { workspace = true }
+pragma_audio_mixer = { workspace = true }
+pragma_audio_acoustics = { workspace = true, optional = true }
+pragma_audio_synth = { workspace = true, optional = true }
+pragma_audio_gpu = { workspace = true, optional = true }
+pragma_audio_assets = { workspace = true, optional = true }
+pragma_audio_device = { workspace = true, optional = true }
+
+[lints]
+workspace = true

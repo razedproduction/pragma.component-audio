@@ -1,0 +1,20 @@
+[package]
+name = "pragma_audio_core"
+description = "The foundation of the pragma audio component: math, FFT, spherical harmonics, ids, commands, errors and the real-time exchange kit"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "Apache-2.0"
+authors.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+# Unpublished until the API review (DECISIONS.md #4).
+publish = false
+
+[dependencies]
+pragma_core = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

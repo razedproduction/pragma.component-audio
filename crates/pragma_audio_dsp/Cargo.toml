@@ -1,0 +1,25 @@
+[package]
+name = "pragma_audio_dsp"
+description = "Spatial audio DSP for the pragma audio component: HRTF, binaural, panning, Ambisonics, convolution, reverb, direct and path effects"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "Apache-2.0"
+authors.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+# Unpublished until the API review (DECISIONS.md #4).
+publish = false
+
+[features]
+default = ["sofa"]
+# HRTFs from SOFA (AES69) files, through pragma_audio_sofa.
+sofa = ["dep:pragma_audio_sofa"]
+
+[dependencies]
+pragma_audio_core = { workspace = true }
+pragma_audio_sofa = { workspace = true, optional = true }
+
+[lints]
+workspace = true

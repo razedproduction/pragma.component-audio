@@ -1,0 +1,7 @@
+# Auto detect text files and perform LF normalization
+* text=auto
+
+# Golden data and HRTFs from the Steam Audio fork (docs/fork.md)
+*.npy binary
+*.hrtf binary
+*.sofa binary

@@ -1,0 +1,20 @@
+[package]
+name = "pragma_audio_gpu"
+description = "Optional GPU acceleration for the pragma audio component on pragma_rhi: baking, real-time reflections, IR reconstruction, long-tail convolution"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "Apache-2.0"
+authors.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+# Unpublished until the API review (DECISIONS.md #4).
+publish = false
+
+[dependencies]
+pragma_audio_acoustics = { workspace = true }
+pragma_rhi = { workspace = true }
+
+[lints]
+workspace = true
