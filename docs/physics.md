@@ -4,7 +4,7 @@ Status: **design** (M0). The sound of this component is physical: what is heard 
 from the same world the physics engine simulates — its geometry and materials shape the
 propagation, its contacts make the sounds, its motion makes Doppler, its media change the speed
 and the colour of sound. This document is the contract between the audio component and the
-physics engine (DECISIONS #33–#41): what audio needs, in what form, at what rate, under which
+physics engine (DECISIONS #33–#53): what audio needs, in what form, at what rate, under which
 threading and determinism rules. It is written so that the physics component can be designed
 against it.
 
@@ -31,10 +31,10 @@ developer enabled. A missing optional need never fails anything: it caps the lev
 
 | # | Need | Source | Used for | Rate | Form |
 |---|---|---|---|---|---|
-| N1 | **Ray queries** against collision geometry: closest hit (distance, normal, material id, body id) and any hit, in **batches** | Base | occlusion, transmission, reflections, pathing validation, probe generation | direct: every tick, ~256 emitters × 1–64 rays; reflections: ~65k rays per background job | `AcousticRayTracer` (§2.2) |
+| N1 | **Ray queries** against collision geometry, dynamic bodies included: closest hit (distance, normal, material id, body id) and any hit, in **batches** | Base | occlusion, transmission, reflections, pathing validation, probe generation | direct: every tick, ~256 emitters × 1–64 rays; reflections: ~65k rays per background job | `AcousticRayTracer` (§2.2) |
 | N2 | **An immutable query snapshot** that stays valid while physics keeps stepping | Opt. (without it: the bridge's BVH mirror, §2.2) | reflections and pathing run in the background over several ticks (#26) | taken every `indirect_period` (100 ms) | `AcousticRayTracer + Send + Sync + 'static`; static geometry shared (`Arc`), dynamic bodies as copied poses |
 | N3 | **An acoustic filter** on queries: which colliders take part in acoustics (no triggers, no sensors; optional acoustic-only proxies; thin shapes like fences or foliage marked as partial) | Base | correct occlusion | static | a collision group / flag on colliders |
-| N4 | **Materials** with an acoustic section: absorption (3 bands), scattering, transmission (3 bands) for propagation; density, Young's modulus, Poisson ratio, loss factor, surface roughness for synthesis | Base (acoustic part); the mechanical part is needed only from contact level 2 | propagation (Steam Audio materials), contact synthesis | static, by material id | `AcousticMaterial` table (§2.1) |
+| N4 | **Material ids** on every hit and contact (the physics engine's own material ids). The properties behind them — absorption, scattering, transmission, and density, Young's modulus, Poisson ratio, loss factor, roughness for synthesis — are audio's `AcousticMaterial` table, authored per game with class presets (DECISIONS #53) | Base | propagation (Steam Audio materials), contact synthesis | static | `MaterialId` (§2.1) |
 | N5 | **Contact events**: begin / persist / end per body pair, with contact point(s), normal, normal impulse, relative normal velocity, tangential (slip) velocity, relative angular velocity, material ids, body ids, and the **time inside the step** | Base: bodies, materials, point, normal, impulse; Opt.: slip and angular velocities, time inside the step | impact, sliding, scraping, rolling sounds | every physics step (sub-steps aggregated) | `ContactEvent` (§2.1) |
 | N6 | **Body kinematics**: position, orientation, linear and angular velocity of bodies that carry emitters or the listener, at the previous and the current step | Base | moving emitters, Doppler, motion sounds, interpolation between steps | every tick | `BodyState` |
 | N7 | **Media volumes**: water and other fluids (and their density, temperature), and the medium at a point | Solver (fluids) | speed of sound, absorption and filtering under water; transitions between media | static + changes | `MediumVolume`, `medium_at(point)` |
@@ -44,10 +44,13 @@ developer enabled. A missing optional need never fails anything: it caps the lev
 | N11 | **Joint state**: relative angular velocity and load of hinges and sliders | Base (rigid joints) | door creaks, squeaking mechanisms | per tick | in `StructuralEvent::Joint` |
 | N12 | **Fluid events**: splashes (entry velocity, displaced volume), bubbles, flow speed at a point | Solver (fluids) | water sounds | per step | `FluidEvent` |
 | N13 | **Modal data per shape**: vibration modes (frequency, damping, gain per surface point), precomputed by the physics asset pipeline (FEM modal analysis) | Solver (FEM / modal analysis, or an offline asset step) | physically exact impact timbre; without it audio uses an analytic model of the shape (§4.2) | static, per shape asset | `ModalModel` asset |
+| N14 | **Collider shapes** of sounding bodies: shape type (sphere, box, capsule, cylinder, convex, mesh), dimensions, mass | Base | analytic modal models (contact level 2), the effective mass of impacts | on creation | `BodyShape` in `BodyState` |
 
 What audio does **not** need from physics: forces back into the world (sound pressure does not
 move bodies), collision response tuned for audio, or a separate acoustic mesh pipeline — the
-collision geometry *is* the acoustic geometry, with N3 to exclude what should not count.
+collision geometry *is* the acoustic geometry, with N3 to exclude what should not count — nor
+acoustic constants for materials: those are audio's table (#53), so a rigid-body solver never
+needs to know a Young's modulus.
 
 ### 1.1 Levels of physical sound (DECISIONS #41)
 
@@ -56,16 +59,16 @@ cost column is per active sound or per tick.
 
 | Phenomenon | Level 1 — simple | Level 2 — physical | Level 3 — full | Needs (from level) | Cost |
 |---|---|---|---|---|---|
-| Occlusion & transmission | one ray, binary occlusion, fixed loss | raycast occlusion, transmission through the hit materials (3 bands) | volumetric occlusion, dynamic bodies by current pose | N1 N3 N4 (1); N6 (3) | 1 → 64 rays per emitter per tick |
-| Room acoustics | reverb zones: a parametric reverb per zone volume (no rays) | real-time reflections from the geometry and materials | + baked probes, pathing around obstacles | zone volumes from the game or physics volumes tagged as acoustic zones (1); N1 N4 (2); N2 or mirror, N10 (3) | ~0 → background job |
+| Occlusion & transmission | one ray, binary occlusion, fixed loss | raycast occlusion, transmission through the hit materials (3 bands) | volumetric occlusion, adaptive rays (#46) | N1 N3 N4 (1–3) | 1 → 64 rays per emitter per tick |
+| Room acoustics | reverb zones: a parametric reverb per zone volume (no rays) | real-time reflections from the geometry and materials | + baked probes, pathing around obstacles | zone volumes from the game or physics volumes tagged as acoustic zones (1); N1 N4 and N2 or the bridge's BVH mirror (2); probes, baked or generated at load, and N10 (3) | ~0 → background job |
 | Motion | positions interpolated per block, no Doppler | propagation delay line: arrival time and Doppler | — | N6 | one fractional delay per voice |
 | Medium | fixed air (Steam Audio's 340 m/s and coefficients) | atmosphere: speed of sound, ISO 9613-1 absorption (global, from settings or N8) | media volumes (water), boundary losses, local atmosphere | — (1); settings or N8 (2); N7 (3) | per change, not per sound |
-| Contact sounds | recorded clips per material pair, gain and choice from the impulse | analytic modal synthesis from collider shape, size and material | FEM modes from shape assets | N5 base (1); N4 mechanical, collider shape (2); N13 (3) | a clip voice → 8–32 modes × 2 bodies |
+| Contact sounds | recorded clips per material pair, gain and choice from the impulse | analytic modal synthesis from collider shape, size and material | FEM modes from shape assets | N5 base (1); N14 and the material table (2); N13 (3) | a clip voice → 8–32 modes × 2 bodies |
 | Sliding & rolling | looped clips, gain and pitch from slip speed | friction and rolling synthesis into the bodies' modes, stick-slip | — | N5 slip / angular velocity | one voice per contact pair |
 | Event timing | at the tick start, constant latency (jitter up to one step) | at the event's time inside the step, sample-accurate | — | N5 time (2) | — |
 | Structure | clip bursts on fracture and constraint breaks | modal impacts per piece, creaks from joint load | soft-body and cloth sounds from deformation energy | N9 base (1); N9 pieces, N11 (2); N9 deformation (3) | bounded by the contact budget |
 | Fluids | splash clips from entry speed | bubble synthesis (Minnaert), flow noise | — | N12 | bounded by the contact budget |
-| Wind | — | wind noise at the listener from global wind | from the local wind field | settings or N8 | one voice |
+| Wind | noise from the listener's own speed through still air | wind noise from the listener's speed relative to the global wind | from the local wind field | N6 (1); settings or N8 (2); N8 field (3) | one voice |
 
 **Resolution.** `PhysicalSoundSettings` holds the requested level per phenomenon, or a preset —
 `Auto` (default: the highest the physics provides), `Minimal`, `Standard`, `Full`. The bridge
@@ -81,10 +84,11 @@ and is re-resolved when either input changes, applied at a tick: new sounds use 
 running ones finish at theirs (no switch inside a sound). `AudioReport` states for each phenomenon
 the requested and effective level and what capped it ("contact sounds: requested 3, effective 2:
 no modal data"). Build features cap too: without `synth`, contact, structure and fluid sounds stop
-at level 1; without `acoustics`, occlusion and room acoustics stop at 0 and reverb zones.
+at level 1 and wind at 0; without `acoustics`, occlusion stops at 0 and room acoustics at 1
+(reverb zones use the DSP crate's parametric reverb, no rays).
 
 **What a plain rigid-body world gets** (base set only, `Auto`): occlusion and transmission at 3,
-reflections at 2 (3 with snapshots or the mirror and baked data), motion at 2 (Doppler), medium
+room acoustics at 2 through the bridge's BVH mirror (3 with probes), motion at 2 (Doppler), medium
 at 2 from settings, contact sounds at 2 (analytic modal synthesis), sliding and rolling at 1 (2
 when the engine reports slip and angular velocities), timing at 1 (2 with sub-step times),
 structure at 1. Physical, with no advanced solver enabled.
@@ -112,8 +116,7 @@ pub struct PhysicsFrame<'a> {             // filled by the bridge once per tick,
 bitflags! {                               // sketch; the real type is a plain struct of bools
     pub struct PhysicsCapabilities: u32 {
         const SNAPSHOTS = …; const SUBSTEP_TIMES = …; const SLIP_VELOCITY = …;
-        const ANGULAR_VELOCITY = …; const MECHANICAL_MATERIALS = …; const COLLIDER_SHAPES = …;
-        const MODAL_MODELS = …; const FRACTURE = …; const SOFT_BODIES = …; const MEDIA = …;
+        const ANGULAR_VELOCITY = …; const MODAL_MODELS = …; const FRACTURE = …; const SOFT_BODIES = …; const MEDIA = …;
         const ATMOSPHERE = …; const WIND_FIELD = …; const FLUID_EVENTS = …; const JOINT_LOAD = …;
     }
 }
@@ -131,11 +134,19 @@ pub struct ContactEvent {
     pub points: u8,                       // manifold size (area proxy)
 }
 
-pub struct AcousticMaterial {             // one table, indexed by the physics material id
+pub struct BodyState {
+    pub body: BodyId,
+    pub pose: [Transform; 2],             // previous and current step
+    pub velocity: [Vec3; 2], pub angular_velocity: [Vec3; 2],
+    pub mass: f32, pub shape: BodyShape,  // N14: shape type and dimensions
+}
+
+pub struct AcousticMaterial {             // audio's table, keyed by the physics material id (#53)
+    pub class: MaterialClass,             // preset family: Metal, Wood, Stone, Glass, …
     pub absorption: [f32; 3], pub scattering: f32, pub transmission: [f32; 3],   // propagation
-    pub mechanical: Option<MechanicalProperties>, // density, Young's modulus, Poisson ratio,
-                                                  // loss factor, roughness: contact level 2+
-    pub impact_clips: ClipSetId,          // optional recorded layer (§4.4)
+    pub density: f32, pub youngs_modulus: f32, pub poisson_ratio: f32,          // synthesis
+    pub loss_factor: f32, pub roughness: f32,
+    pub impact_clips: Option<ClipSetId>,  // recorded layer (§4.4); level 1 uses it alone
 }
 ```
 
@@ -174,12 +185,11 @@ pub trait AcousticRayTracer: Send + Sync {
 ## 3. In the frame graph
 
 ```
- physics.step ──► physics.events ──► audio.physics ──► audio.apply ──► audio.direct ──► audio.publish
- (writes world)   (writes PhysicsFrame)  (reads PhysicsFrame,           (reads world:      │
-                                          writes AudioWorld:             live rays)        ▼
-                                          contacts → synth voices,                     mixer (RT)
-                                          bodies → emitters, media,
-                                          geometry changes)
+ physics.step ─► physics.events ─► audio.physics ─► audio.apply ─► audio.direct ─► audio.indirect ─► audio.publish
+ (writes world)  (PhysicsFrame)    contacts → voices, (commands,    live rays on     every period:      params,
+                                   bodies → emitters, async results) the physics     take a snapshot    commands
+                                   media, atmosphere,                world           (N2 or mirror),    → mixer (RT)
+                                   geometry version                                  spawn the job
 ```
 
 - The ordering is declared through resources (pragma.core #22): audio reads `PhysicsWorld` and
@@ -187,13 +197,18 @@ pub trait AcousticRayTracer: Send + Sync {
 - The physics step runs at its fixed rate (e.g. 60 Hz with sub-steps); events carry their time
   inside the step (N5), so audio places them on the sample clock regardless of the tick rate (§4.1).
 - Audio never writes physics resources.
+- A contact creates its transient emitters in `audio.physics`; `audio.direct` simulates them in
+  the same tick and `audio.publish` starts the voice, so a contact's first block is already
+  occluded correctly. The scheduling latency (#42) covers this path.
 
 ## 4. What audio does with it
 
 ### 4.1 Time: from physics steps to samples (M6, DECISIONS #35)
 
-An event at physics time `t` starts at sample `(t − tick_start_time) × rate + event_latency`,
-with `event_latency` a fixed delay (one tick by default). A constant delay keeps the *relative*
+An event at physics time `t` starts at sample `now + (t − tick_start_time) / time_scale × rate +
+event_latency` on the sample clock of DECISIONS #42, with `event_latency` a fixed delay (one tick
+by default) and `time_scale` the game's slow-motion factor (1 normally; while paused, physics
+events do not arrive). A constant delay keeps the *relative*
 timing of events exact — a burst of collisions keeps its rhythm, a bouncing ball its accelerando —
 which is what the ear notices; jitter would be audible, a constant 16 ms is not. Kinematics are
 interpolated between the previous and current `BodyState` per block.
@@ -211,7 +226,8 @@ ContactEvent ─► audio.physics: classify, cull, merge ─► one voice per co
    Persist with rolling, slip ≈ 0               → Rolling: continuous, parameters per tick
    End                                          → release (fade, ring-out of the modes)
 
-voice = excitation ─► modal resonator banks of BOTH bodies ─► each from its own emitter (body)
+voice = excitation ─► modal resonator banks of BOTH bodies ─► each from its own radiator: a transient
+                                                              emitter attached to the body (#48)
           impact:  Hertz contact force pulse (duration from stiffness and impact speed:
                    hard and fast = short and bright, soft = dull)
           sliding: noise shaped by the surface roughness and slip speed, stick-slip bursts
@@ -225,7 +241,8 @@ voice = excitation ─► modal resonator banks of BOTH bodies ─► each from 
 - **Energy and loudness**: the excitation energy is the impact's kinetic energy
   (`½ · m_eff · v²` from the impulse and velocity), so loudness follows physics, not a hand-tuned
   curve; a global `contact_gain` calibrates the absolute level.
-- **Budget**: at most `max_contact_voices` (32) contact voices, ranked by energy at the listener
+- **Budget**: at most `max_contact_voices` (32) contact voices with up to two radiators each, from
+  their own preallocated slots and a pool of `max_transient_emitters` (64) (#48), ranked by energy at the listener
   (energy × distance attenuation × occlusion from the emitters' last direct results); per body pair
   a minimum retrigger interval (20 ms) and a merge of events within one tick; modes per body
   capped (`max_modes`, 32), and lowered on the quality ladder (32 → 16 → 8 → recorded layer only).
@@ -252,7 +269,8 @@ only (fully physical) or both, per material.
 - **Propagation delay and Doppler**: each voice runs through a fractional delay line of
   `distance / c`, smoothly varying, so arrival time and Doppler shift follow motion physically
   (no separate pitch-shift hack). The delay is capped (`max_propagation_delay`, 1 s ≈ 343 m;
-  farther sources clamp it and keep the Doppler from velocities). Steam Audio has neither.
+  farther sources clamp it and keep the Doppler from velocities). Steam Audio has neither. The
+  taps per path, the undelayed convolution send and the memory tiers are DECISIONS #43.
 - **Speed of sound and air absorption from the atmosphere** (N8): `c = 331.3 · √(1 + T/273.15)`
   in air; air absorption per band from ISO 9613-1 (temperature, humidity, pressure) instead of
   Steam Audio's fixed coefficients; recomputed when the atmosphere changes.

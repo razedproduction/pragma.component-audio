@@ -38,7 +38,9 @@ A new crate, module or effect is considered done when it has:
 3. **Tests**: unit tests, property tests for invariants against a naive oracle, the offline device
    for anything that sounds; for forked code, its parity tests at the slice's tolerance.
 4. **Documentation**: `//!` in `lib.rs` and an example on every public type; `missing_docs` is clean.
-5. **A benchmark** (`criterion`), if it is on the per-tick or per-block path.
+5. **A benchmark** (`criterion`), if it is on the per-tick or per-block path; an optimization
+   lands with the benchmark that shows it and the reset condition that keeps it correct
+   (`docs/performance.md`).
 6. **No allocation per steady-state tick or block**, if it runs every tick or block.
 
 ## Forked code
@@ -54,7 +56,8 @@ Follow `docs/fork.md` §4 for every slice of steam-audio-rust:
 
 ## The real-time path
 
-Code reachable from `Mixer::render` (the mixer, the DSP effects' `process`, the device loop) must
+Code reachable from `Mixer::render` (the mixer, the DSP effects' `process`, the synthesizer's
+generators, the delay taps, the device loop) must
 not allocate, free, lock, wait or call into the OS beyond the device and `Instant::now`
 (DECISIONS #12). Data reaches it only through `pragma_audio_core::rt`. Anything it lets go of goes
 to the graveyard. The allocation tests arm a counting allocator inside `render`; a failure there

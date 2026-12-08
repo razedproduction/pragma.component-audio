@@ -20,13 +20,14 @@ milestones that need it, so the first sound plays before the propagation is fork
 
 ## M0 — Foundation and design ✅
 
-- [x] Workspace: ten crates in six layers (`layers.toml`), facade features `acoustics`, `sofa`,
-      `assets`, `device`; edition 2024, toolchain 1.99.0, MSRV 1.88, the ecosystem's lints
+- [x] Workspace: ten crates in six layers (`layers.toml`), facade features `acoustics`, `synth`,
+      `sofa`, `assets`, `device`; edition 2024, toolchain 1.99.0, MSRV 1.88, the ecosystem's lints
 - [x] `AudioError`; `pragma_core` 1.1 re-exported
 - [x] Checks: `deny.toml`, `tools/audit_workspace.py`, CI on Windows and Linux (fmt, clippy, tests,
       docs, each facade feature, MSRV, cargo-deny, audit)
 - [x] Design: architecture, the fork plan with the measured defects of steam-audio-rust, the
-      decision log #1–#41, this roadmap; Apache-2.0 + NOTICE
+      decision log #1–#53 (consolidated before implementation), this roadmap, the performance
+      catalogue and budgets (`docs/performance.md`); Apache-2.0 + NOTICE
 - [x] The physics coupling contract (`docs/physics.md`): what audio needs from the physics engine,
       the data and traits, the frame-graph order, synthesis, timing, media, failures
 
@@ -38,8 +39,9 @@ milestones that need it, so the first sound plays before the propagation is fork
 - [ ] S5: `JobExecutor` with the pragma_core implementation and a sequential one; the exchange kit
       (`CommandQueue`, `ParamExchange`, `IrExchange`, `Graveyard`, counters) on `crossbeam-queue`,
       `loom` models; the Speex resampler moved from the SOFA reader
-- [ ] Ids (`EmitterId`, `VoiceId`, `BusId`, …), `AudioCommands` with validation, `AudioSettings`,
-      `AudioLimits`, the sample clock
+- [ ] Ids (`EmitterId`, `VoiceId`, `BusId`, …), `CommandRecorder` with lock-free id reservation and
+      a bounded, coalescing inbox (#49), `AudioSettings` with quality presets, `AudioLimits` with
+      the memory pools (#50), the sample clock and `AudioClock` types (#42)
 - [ ] The physics contract types (`PhysicsFrame`, `PhysicsCapabilities`, `ContactEvent`,
       `BodyState`, `AcousticMaterial`, `Atmosphere`, media, structural and fluid events) with
       validation; optional fields and sections as the capabilities say
@@ -69,11 +71,19 @@ and has a bench.
       start), the voice chain with direct effect and binaural / panning, buses with ducking,
       limiter, the per-voice guard and quarantine, `catch_unwind` second line
 - [ ] The governor and the quality ladder (voice steps)
-- [ ] `AudioEngine`: the four frame-graph tasks, authoritative state, mixer rebuild and swap,
-      `AudioReport`, counters
-- [ ] Assets: `Clip`, WAV (fuzzed), loading on the executor, resampling at load
+- [ ] `AudioEngine`: the five frame-graph tasks (`audio.physics` with game-fed events until M6),
+      authoritative state, mixer rebuild and swap, lifecycle and shutdown order (#51), `AudioReport`
+      with memory per pool and the loudest events (#52), counters
+- [ ] Scheduling on the sample clock with a fixed latency; target times in parameter frames;
+      pause, per-bus pause, time scale (#42)
+- [ ] HDR window (#44), instance limits and coalescing (#47), the shared Ambisonic bus (#45),
+      silence skipping, dirty-only parameter frames, audibility from clip loudness
+      (`docs/performance.md` O3–O6, O9–O12, O20–O21)
+- [ ] Assets: `Clip` (`f32` or `compact_clips`), WAV (fuzzed), loading and resampling on the
+      executor, loudness measured at load; prewarm of voice slots, FFT plans and HRTF (O39)
 - [ ] Devices: the trait, the output-thread loop with FIFO and resampler, null and offline devices,
-      the pull API
+      the pull API; mixing rate and block size matched to the device (O15); presets incl. `Low` at
+      24 kHz / 512 frames (O16–O17)
 - [ ] Counting-allocator tests for `render` and the tasks; offline PCM hash on 1 and N workers;
       fault injection (NaN voices, full queues, slow pool)
 - [ ] Example `examples/audio_sim`: headless engine loop, moving emitters, offline render to WAV
@@ -89,7 +99,8 @@ directivity, deterministically offline, with zero allocations per tick and per b
       traversal stacks, built on the executor and swapped at a fixed tick
 - [ ] Geometry versions and changes (#39); dynamic bodies as instanced meshes from body states
 - [ ] S15: direct simulator (raycast and volumetric occlusion, transmission) in `audio.direct`,
-      ranked by audibility, `parallel_for`
+      ranked by audibility, `parallel_for`; amortized: importance-based rates, coherence skip,
+      adaptive rays, coherent ray batches (#46, O23–O26); parallel BVH build (O33)
 - [ ] Occlusion and transmission in the voice chain; `AudioDebug` occlusion rays
 
 **Done when** a sound behind a wall is muffled through the wall's material, within the
@@ -101,8 +112,10 @@ per-tick budget, deterministic on 1 and N workers.
       `JobExecutor` with per-job RNG streams
 - [ ] S21: the simulation rebuilt around the emitter table and snapshots (no `Arc<Mutex>`)
 - [ ] The background job: scheduling, timeout and cancellation, quarantine, deterministic apply
-- [ ] Mixer: the Ambisonic reflection mix (convolution mixer, decode), IR swap with crossfade,
-      the reverb ladder (convolution → hybrid → parametric)
+- [ ] Mixer: the Ambisonic reflection mix (convolution mixer, decode), hybrid reverb by default
+      (0.15 s convolution, #27), IR swap with crossfade, the reverb ladder
+- [ ] Progressive reflections, job skipping and adaptive period, listener IR sharing, path cache,
+      baked data first (#46, O28–O32)
 - [ ] S18–S20: serialization (fuzzed readers), probes, baked reflections, baker, pathing, the path
       effect in the chain; `AudioBaker`
 - [ ] `AudioDebug`: paths, probes, reflection rays
@@ -119,8 +132,12 @@ corners, and a failing or late job is never audible as a glitch.
 - [ ] Sample-accurate event scheduling with a fixed latency (#35); discontinuity handling
 - [ ] `pragma_audio_synth`: modal banks (analytic shape families; FEM modes from assets), Hertz
       impact pulses, friction and rolling excitation, recorded layers; fracture, joints, bubbles
-- [ ] Contact voices in the mixer with their own budget and ladder steps (modes 32 → 16 → 8 → clip)
-- [ ] Propagation delay line and Doppler for every spatial voice (#36)
+- [ ] Contact voices in the mixer: own slots, up to two radiators on pooled transient emitters
+      (#48), ladder steps (modes 32 → 16 → 8 → clip); vectorized modal banks, excitation tables
+      (O13–O14); O(n) contact culling and pair merging (O19)
+- [ ] The acoustic material table with class presets (#53)
+- [ ] Propagation delay and Doppler for every spatial voice: taps per path, undelayed
+      convolution send, read offsets for clips, tiered buffers (#36, #43, O1–O2); time scale (#42)
 - [ ] Atmosphere: speed of sound, ISO 9613-1 air absorption (#37); media volumes, underwater
       listener, boundary losses (#38); wind noise
 - [ ] Tests: analytic mode frequencies, energy scaling, onset timing ± 1 sample at any tick rate,
@@ -188,7 +205,9 @@ capture, plugin hosting (VST/CLAP), the C API of Steam Audio, Steam Audio's GPU 
 | R5: device backends behave differently on real hardware than in CI | scripted fake backend for recovery logic; a manual test matrix (USB headset unplug, Bluetooth, HDMI) per release; null fallback always |
 | R6: divergence from steam-audio-rust makes upstream fixes hard to take | upstream module structure kept (`docs/fork.md` §3), fork header per file, numerical fixes go upstream first (#6) |
 | R7: the 5.3 MB built-in HRTF and ~13 MB of goldens inflate the repository | goldens per slice only, `.gitattributes` binary; the HRTF behind a feature; LFS if the repository passes 100 MB |
-| R9: the pragma physics component does not exist yet, or cannot provide query snapshots or sub-step contact times | the contract is audio-side traits and data (#40); everything up to M7 works with the forked BVH and game-fed events; the bridge's BVH mirror covers missing snapshots; `docs/physics.md` is written to be designed against |
-| R11: the sound changes audibly when a solver is toggled during play | levels switch only for new sounds; the table test and the toggle fuzz of `docs/physics.md` §6; `AudioReport` says why |
-| R10: synthesized sounds sound "synthetic" | recorded layers per material pair (#34); FEM modes from the physics pipeline; listening tests against recordings of the M6 scene |
 | R8: scope creep ("the audio engine could also do events/music/voice chat") | "Out of scope" + DECISIONS #1 |
+| R9: the pragma physics component does not exist yet, or cannot provide query snapshots or sub-step contact times | the contract is audio-side traits and data (#40); everything up to M7 works with the forked BVH and game-fed events; the bridge's BVH mirror covers missing snapshots; `docs/physics.md` is written to be designed against |
+| R10: synthesized sounds sound "synthetic" | recorded layers per material pair (#34); FEM modes from the physics pipeline; listening tests against recordings of the M6 scene |
+| R11: the sound changes audibly when a solver is toggled during play | levels switch only for new sounds; the table test and the toggle fuzz of `docs/physics.md` §6; `AudioReport` says why |
+| R12: an optimization leaves the sound wrong (a cached occlusion, a merged voice, a culled event) | every shortcut has a reset condition (`docs/performance.md`); A/B tests render the same session with all optimizations off and compare loudness per band and onset times within tolerance |
+| R13: preallocation for the worst case costs too much memory on small devices | pools sized by `AudioLimits` per preset, reported per pool (#50); the budget in `docs/performance.md` §3 measured in M3/M5 |

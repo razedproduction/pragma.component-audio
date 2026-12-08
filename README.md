@@ -60,10 +60,11 @@ everything else to the ecosystem's rules, slice by slice.
 - **Degrades before it drops out.** A CPU-budget governor lowers the quality of the least audible
   voices first — bilinear HRTF → nearest → no path effect → panning → virtual; convolution reverb →
   hybrid → parametric — with hysteresis.
-- **Fast.** Cost follows audibility: thousands of virtual voices, 64 real ones by default,
-  simulation per emitter (not per voice), occlusion every tick in parallel on the engine's pool,
-  reflections and pathing as budgeted background jobs, reflections mixed in the Ambisonic domain
-  with shared FFTs.
+- **Fast.** Cost follows audibility ([docs/performance.md](docs/performance.md)): an HDR window
+  makes inaudible sounds virtual, distant voices share one Ambisonic bus instead of their own HRTF
+  convolution, identical sounds merge, simulation runs per emitter at a rate set by importance and
+  skips what did not move, reflections refine progressively and use hybrid reverb, clips need no
+  delay buffer for Doppler; everything is preallocated within a known memory budget.
 - **Physical sound that scales with the physics** ([docs/physics.md](docs/physics.md)). A plain
   rigid-body world already sounds physical; each advanced solver the developer enables (fracture,
   fluids, FEM modes, atmosphere, sub-step contacts) upgrades the matching sound, and nothing breaks
@@ -130,6 +131,7 @@ plugins), x86_64; the null and offline devices everywhere, so CI needs no sound 
 
 - [Architecture](docs/architecture.md)
 - [Physics coupling](docs/physics.md)
+- [Performance](docs/performance.md)
 - [The Steam Audio fork](docs/fork.md) and its [deviations](docs/deviations.md)
 - [Roadmap](docs/roadmap.md)
 - [Decision log](DECISIONS.md)
