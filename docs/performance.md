@@ -105,6 +105,7 @@ never leave the sound wrong.
 | Acoustic scene without physics | ~64 B per triangle | game-dependent |
 | Clips | game-dependent | halved with `compact_clips` |
 | **Total without clips and scene** | | **~25–30 MB** |
+| GPU (feature `gpu`, video memory): scene residency, energy fields, IR partitions, tail frequency-domain delay lines | | scene-dependent + ~20–40 MB |
 
 Every pool is capped by `AudioLimits` and its usage is in `AudioReport` (#50).
 
@@ -116,6 +117,7 @@ Every pool is capped by `AudioLimits` and its usage is in `AudioReport` (#50).
 | `audio.physics` | 1 024 contact events per tick within 0.2 ms | M6 |
 | `audio.direct` | 256 emitters within 1 ms on the pool | M4 |
 | `audio.publish` | 4 096 voices ranked and published within 0.3 ms | M3 |
+| `audio.gpu` (feature `gpu`) | GPU time within `GpuBudget` (1 ms per frame by default); CPU time of the pump within 0.1 ms | M9 |
 | Reflections job | 8 sources, 4 096 rays × 16 bounces (progressive), within one `indirect_period` on half the pool | M5 |
 
 The governor (#19) keeps the output thread inside its budget whatever the load; the targets are

@@ -29,9 +29,13 @@ and what `pragma_rhi` has to gain for it (DECISIONS #55–#59). Implemented in M
 | W1 | **Baking**: reflections at probes, path visibility between probes, probe generation | millions of rays per level; the largest absolute win (*est.* 10–50× over the CPU pool) | none (editor, build tools, background at load) | the CPU baker | M9a |
 | W2 | **Real-time reflections**: ray tracing, energy-field accumulation | 4 096 rays × 16 bounces per source per job → many more sources and rays, or a shorter `indirect_period` | one job per `indirect_period` (100 ms) | the CPU job; the last good result | M9a |
 | W3 | **IR reconstruction and partitioning**: energy fields → IRs (noise shaping), FFT partitions for the convolution mixer | FFT-heavy per source, embarrassingly parallel | with W2 | the CPU reconstructor | M9a |
-| W4 | **Long-tail convolution**: the part of the reflection IR after `gpu_tail_start` (0.15 s, the hybrid head) up to 2 s, in large partitions | full convolution reverb at the CPU cost of hybrid; the tail is needed only after its delay, so GPU latency is hidden | ≤ `gpu_tail_start` − one tick | the hybrid's parametric tail, always running at a low gain as a standby and crossfaded in | M9b |
+| W4 | **Long-tail convolution**: the part of the reflection IR after `gpu_tail_start` (0.15 s, the hybrid head) up to 2 s, in large partitions | full convolution reverb at the CPU cost of hybrid; the tail is needed only after its delay, so GPU latency is hidden | ≤ `gpu_tail_start` − one tick | the hybrid's parametric tail, kept running muted as a standby and crossfaded in when a block is late | M9b |
 | W5 | **Occlusion at scale**: direct-path rays for thousands of emitters | above ~1 000 emitters per tick the CPU budget is exceeded | one tick (results apply the next tick) | the CPU direct simulator, fewer emitters | M9b |
 | W6 | **Impact render-ahead**: a modal impact's ring-out is fully determined at its onset, so its tail after the first `cpu_onset` (20 ms) can be rendered on the GPU and spliced in | debris storms with hundreds of simultaneous impacts | the onset is CPU; the tail ≥ 20 ms later | the CPU modal bank at fewer modes (ladder) | after 1.0 |
+
+A workload runs either on the GPU or on the CPU, never both: while W2 runs on the GPU, the CPU
+reflections job is not launched (still one producer in flight, DECISIONS #26); on a GPU failure
+the next CPU job is launched at once.
 
 What never goes to the GPU: the mixer, per-voice HRTF and effects, the first part of any sound —
 everything whose deadline is the next block.
@@ -57,7 +61,7 @@ everything whose deadline is the next block.
 - **The tail rings** (W4) are part of the exchange kit (architecture §3.1): the output thread
   writes the reflection mix's Ambisonic sends into a send ring of preallocated blocks and reads
   sample-stamped tail blocks from a return ring; it never waits — a block that is not there at
-  its sample time is replaced by the standby parametric tail with a short crossfade.
+  its sample time is replaced by the muted standby parametric tail with a short crossfade.
 - **Device ownership.** By default `pragma_audio_gpu` creates its own compute-only `pragma_rhi`
   device on the adapter the engine chooses, driven by the `audio.gpu` task (pragma_rhi's devices
   have one owner at a time). Its loss, hang or overload is isolated from the renderer's device.

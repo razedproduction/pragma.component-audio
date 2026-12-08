@@ -54,6 +54,14 @@ Follow `docs/fork.md` §4 for every slice of steam-audio-rust:
   `docs/deviations.md`; a numerical bug that changes the goldens is fixed in steam-audio-rust first
   (DECISIONS #6).
 
+## GPU work
+
+- Every GPU workload has a CPU implementation; the CPU one is the oracle its tests compare
+  against, on WARP and lavapipe (`docs/gpu.md` §9).
+- Something missing in `pragma_rhi` is added there first, as a minor release with its own
+  decision record and tests (DECISIONS #59); no wgpu type is reached around the RHI.
+- No floating-point atomics; accumulate in fixed point with ordered reductions (DECISIONS #57).
+
 ## The real-time path
 
 Code reachable from `Mixer::render` (the mixer, the DSP effects' `process`, the synthesizer's

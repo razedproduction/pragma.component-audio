@@ -121,6 +121,7 @@ Everything that crosses into the output thread, and back:
 | `ParamExchange` | game → mixer | a `ParamFrame` with its target sample time: per-real-voice spatial parameters (direction, distance, gains, EQ bands, occlusion, transmission, path SH, sends) | two `ArrayQueue<Box<ParamFrame>>` (full / free), 3 frames preallocated; the mixer takes the newest, returns older ones; a frame is written in place, never allocated. A recycled frame records the tick it was last written; the game side writes into it every voice changed since that tick (not only since the last tick), so a frame the mixer skipped never loses a change |
 | `IrExchange` | pool → mixer | partitioned impulse responses, reverb parameters | preallocated IR buffers of `max_ir_len` from a pool of `2 × max_reflection_sources + 2`; swapped with a one-block crossfade (#27) |
 | `Graveyard` | mixer → game | anything the mixer releases: finished voice states, replaced effects, old IRs, `Arc` clones of clips and HRTFs | `ArrayQueue<Garbage>`; dropped by `audio.publish`. The game side keeps one clone of every `Arc` it hands over until it comes back, so the output thread never drops a last reference |
+| `TailRings` (feature `gpu`) | mixer ↔ game | the reflection mix's Ambisonic sends out; sample-stamped GPU tail blocks back (`docs/gpu.md` W4) | two pairs of `ArrayQueue`s of preallocated blocks; a block missing at its sample time is replaced by the muted standby parametric tail, crossfaded in |
 | `MixerCounters` | mixer → game | block index, load, underruns, budget overruns, ladder steps, voice resets, quarantines, peak and RMS levels | `AtomicU64`/`AtomicU32` fields; read once per tick |
 
 No `Mutex`, no `RwLock`, no channel that allocates. Verified with `loom` (M1) and the counting
@@ -182,7 +183,8 @@ cmds.set_geometry(level_scene);                                                 
 audio.submit(cmds);
 
 // Once at startup: the tasks join the engine's frame graph.
-audio.register_tasks(&mut graph_builder);   // audio.physics → audio.apply → audio.direct → audio.indirect → audio.publish
+audio.register_tasks(&mut graph_builder);   // audio.physics → audio.apply → audio.direct → audio.indirect
+                                            // → (audio.gpu) → audio.publish
 // Each tick the graph runs them; afterwards:
 let report: &AudioReport = audio.report();  // degradations, counters, timings, memory per pool,
                                             // levels, the loudest events (#52); never an error
@@ -223,7 +225,8 @@ Mixer::render(&mut self, out: &mut OutputBlock)          one block = 256 frames 
                  path tap → path effect (if pathing); sends: per-source IR (undelayed), tail (d/c)
        guard   : finite and bounded? else reset the voice (§5.5)
        → its bus
-  3. reflection mix: overlap-save convolution mixer over the Ambisonic sends → one decode (#27)
+  3. reflection mix: overlap-save convolution mixer over the Ambisonic sends (+ GPU tail blocks
+     at their sample time, `docs/gpu.md` W4) → one decode (#27)
   4. the shared Ambisonic bus decoded once (binaural or speakers)
   5. buses in topological order: gain, EQ, ducking, returns → master
   6. master: HDR window mapping (#44), true-peak limiter, final guard (NaN → 0, clamp ±1)
@@ -425,6 +428,7 @@ in a game it is the same API on the executor.
 | Device lost / changed / backend missing | null pacing, reopen with backoff | `device_events` |
 | Mixer panic | silence for that block, mixer rebuilt | `mixer_faults` |
 | Contact event flood, invalid physics data, missing snapshots, time jumps | culled by energy, rejected per event, BVH mirror, delay lines reset (`docs/physics.md` §5) | `culled_contacts`, `rejected_events` |
+| GPU missing, lost, late, overloaded, producing invalid results | CPU paths at once, last good results, the standby tail; recovery with backoff (`docs/gpu.md` §7) | `gpu_events` |
 | Panic hook with `panic = "abort"` | nothing can be caught: panic-freedom by construction (lints, fuzzing, property tests) is the guarantee | — |
 
 ## 11. Settings, reports, profiling, replay, debugging
@@ -442,7 +446,7 @@ in a game it is the same API on the executor.
   tick; others rebuild the mixer off the output thread and swap it with a crossfade.
 - **Reports**: `AudioReport` per tick (counters from §5.5 and §10, timings of the tasks, real /
   virtual voice counts, simulation stats, the requested and effective level of each physical
-  phenomenon with what capped it); `MixerCounters` read from atomics.
+  phenomenon with what capped it, GPU time and memory per workload); `MixerCounters` read from atomics.
 - **Profiling** (M3, M10): `tracing` spans and the `puffin` feature of pragma_core for the tasks
   and jobs; the output thread records block timings into a fixed ring read by the game side.
 - **Replay** (M10): `AudioRecorder` writes commands, settings, recorded decisions and device events;
