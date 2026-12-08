@@ -20,6 +20,9 @@ acoustics = ["dep:pragma_audio_acoustics"]
 # Physically based synthesis of contact, structural and fluid sounds (docs/physics.md).
 # Without it, physics events can still trigger recorded clips.
 synth = ["dep:pragma_audio_synth", "pragma_audio_mixer/synth"]
+# GPU acceleration on pragma_rhi: baking, real-time reflections, long-tail convolution
+# (docs/gpu.md). Off by default; every workload also runs on the CPU.
+gpu = ["acoustics", "dep:pragma_audio_gpu"]
 # HRTFs from SOFA files. Without it, the built-in HRTF and Steam Audio's `.hrtf` files only.
 sofa = ["pragma_audio_dsp/sofa"]
 # Decoding and streaming of sound files. Without it, the game hands in decoded PCM.
@@ -34,6 +37,7 @@ pragma_audio_dsp = { workspace = true }
 pragma_audio_mixer = { workspace = true }
 pragma_audio_acoustics = { workspace = true, optional = true }
 pragma_audio_synth = { workspace = true, optional = true }
+pragma_audio_gpu = { workspace = true, optional = true }
 pragma_audio_assets = { workspace = true, optional = true }
 pragma_audio_device = { workspace = true, optional = true }
 

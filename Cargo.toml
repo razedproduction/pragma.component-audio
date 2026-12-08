@@ -22,6 +22,7 @@ pragma_audio_device = { path = "crates/pragma_audio_device", version = "=0.0.1" 
 pragma_audio_dsp = { path = "crates/pragma_audio_dsp", version = "=0.0.1", default-features = false }
 pragma_audio_acoustics = { path = "crates/pragma_audio_acoustics", version = "=0.0.1" }
 pragma_audio_synth = { path = "crates/pragma_audio_synth", version = "=0.0.1" }
+pragma_audio_gpu = { path = "crates/pragma_audio_gpu", version = "=0.0.1" }
 pragma_audio_mixer = { path = "crates/pragma_audio_mixer", version = "=0.0.1" }
 pragma_audio = { path = "crates/pragma_audio", version = "=0.0.1" }
 # Test support only: golden data and tolerances for the parity suite (DECISIONS.md #7).
@@ -29,6 +30,9 @@ pragma_audio_parity = { path = "crates/pragma_audio_parity", version = "=0.0.1" 
 
 # The scheduler every pragma component runs on (DECISIONS.md #2).
 pragma_core = "1.1.0"
+# The hardware interface of the optional GPU crate (DECISIONS.md #55). It re-exports the
+# pragma_core it is built with; Cargo unifies both 1.x requirements into one version.
+pragma_rhi = "1.0.0"
 
 # Steam Audio is not a dependency: its pure-Rust port, steam-audio-rust, is forked into this
 # workspace and reworked to the ecosystem's rules (DECISIONS.md #5, docs/fork.md).

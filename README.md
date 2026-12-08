@@ -74,6 +74,13 @@ everything else to the ecosystem's rules, slice by slice.
   excitation), events land sample-accurately from their time inside the physics step, a
   propagation delay line gives arrival time and Doppler, the atmosphere gives the speed of sound
   and ISO 9613-1 air absorption, water volumes change the medium.
+- **2D and 3D.** 2D games run the same engine in a plane (side view or top-down): an offset
+  listener for smooth panning, extruded 2D geometry for occlusion and room acoustics, 2D physics
+  through the same contract — or just clips, panning and buses for a pixel-art game.
+- **Optional GPU acceleration** ([docs/gpu.md](docs/gpu.md)) on
+  [pragma_rhi](https://github.com/razedproduction/pragma.component-rhi): baking, real-time
+  reflections, long-tail convolution. Never on the audio thread's critical path; the CPU path
+  stays complete and is the fallback.
 - **Steam Audio's acoustics.** HRTF (built-in CIPIC, `.hrtf`, SOFA), panning and surround,
   Ambisonics, distance, air absorption, directivity, occlusion and transmission through materials,
   real-time and baked reflections, parametric / hybrid / convolution reverb, pathing with probes,
@@ -95,6 +102,7 @@ everything else to the ecosystem's rules, slice by slice.
 | 2 | `pragma_audio_dsp` | Forked buffers, filters, models, HRTF, effects | always |
 | 3 | `pragma_audio_acoustics` | Forked geometry, BVH, simulation, probes, pathing, baking | `acoustics` |
 | 3 | `pragma_audio_synth` | Modal resonators; contact, structural and fluid sounds | `synth` |
+| 4 | `pragma_audio_gpu` | Optional GPU workloads on `pragma_rhi` (M9) | `gpu` |
 | 4 | `pragma_audio_mixer` | Voices, propagation delay, buses, the voice chain, limiter, quality ladder | always |
 | 5 | `pragma_audio` | `AudioEngine` (frame-graph tasks) and facade | — |
 | 6 | `pragma_audio_physics` | Bridge to the pragma physics component (M8) | — |
@@ -125,13 +133,15 @@ The same rules as pragma.core, checked in CI on every PR:
 ## Platforms
 
 Windows (WASAPI) and Linux (ALSA, loaded at run time; PipeWire and PulseAudio through their ALSA
-plugins), x86_64; the null and offline devices everywhere, so CI needs no sound card.
+plugins), x86_64; the null and offline devices everywhere, so CI needs no sound card. GPU workloads run on
+Vulkan and D3D12 through `pragma_rhi` and are tested on software adapters (WARP, lavapipe).
 
 ## Documentation
 
 - [Architecture](docs/architecture.md)
 - [Physics coupling](docs/physics.md)
 - [Performance](docs/performance.md)
+- [GPU acceleration](docs/gpu.md)
 - [The Steam Audio fork](docs/fork.md) and its [deviations](docs/deviations.md)
 - [Roadmap](docs/roadmap.md)
 - [Decision log](DECISIONS.md)

@@ -18,6 +18,7 @@
 //! | — | always | `pragma_audio_mixer`: voices, buses, the quality ladder | [`mixer`] |
 //! | `acoustics` | ✅ | `pragma_audio_acoustics`: occlusion, reflections, pathing, baking | `acoustics` |
 //! | `synth` | ✅ | `pragma_audio_synth`: physical sounds from contacts, fractures, fluids | `synth` |
+//! | `gpu` | — | `pragma_audio_gpu`: baking, reflections, tail convolution on `pragma_rhi` | `gpu` |
 //! | `sofa` | ✅ | `pragma_audio_sofa` through the DSP crate: SOFA HRTF files | — |
 //! | `assets` | ✅ | `pragma_audio_assets`: clips, streaming, codecs | `assets` |
 //! | `device` | ✅ | `pragma_audio_device`: WASAPI, ALSA, null and offline devices | `device` |
@@ -44,6 +45,10 @@ pub use pragma_audio_acoustics as acoustics;
 /// (`pragma_audio_synth`).
 #[cfg(feature = "synth")]
 pub use pragma_audio_synth as synth;
+
+/// GPU acceleration on `pragma_rhi` (`pragma_audio_gpu`).
+#[cfg(feature = "gpu")]
+pub use pragma_audio_gpu as gpu;
 
 /// Sound assets: clips, streaming, codecs (`pragma_audio_assets`).
 #[cfg(feature = "assets")]

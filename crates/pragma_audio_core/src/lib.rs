@@ -26,6 +26,8 @@
 //! - **The pull interface and clips**: `RenderSource`, the trait a device pulls blocks from
 //!   (implemented by the mixer, so devices do not depend on it), and `Clip` / `ClipData`, decoded
 //!   PCM the mixer plays whether or not the assets crate loaded it.
+//! - **Spatial modes**: `SpatialMode` (3D, or 2D side view / top-down with an offset listener)
+//!   and `Plane2D`, which lifts 2D positions into the audio space (DECISIONS.md #54).
 //! - **The job executor**: `JobExecutor`, the interface through which the acoustics run their
 //!   parallel work on the engine's `pragma_core` pool instead of threads of their own
 //!   (DECISIONS.md #9).

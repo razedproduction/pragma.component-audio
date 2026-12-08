@@ -8,6 +8,8 @@
 //!   §2.2, DECISIONS.md #33) and the forked BVH (bounded depth, fixed traversal stacks) over
 //!   static and instanced meshes handed in by the game, built off the frame and swapped in at a
 //!   tick fixed in advance.
+//! - **2D**: extrusion of 2D geometry into prisms with floor and ceiling materials, and occlusion
+//!   cast in the plane (DECISIONS.md #54).
 //! - **The medium**: speed of sound and ISO 9613-1 air absorption from the atmosphere, media
 //!   volumes such as water (DECISIONS.md #37, #38).
 //! - **Direct simulation**: occlusion (raycast and volumetric) and transmission, every tick, for

@@ -4,7 +4,7 @@ Status: **design** (M0). The sound of this component is physical: what is heard 
 from the same world the physics engine simulates — its geometry and materials shape the
 propagation, its contacts make the sounds, its motion makes Doppler, its media change the speed
 and the colour of sound. This document is the contract between the audio component and the
-physics engine (DECISIONS #33–#53): what audio needs, in what form, at what rate, under which
+physics engine (DECISIONS #33–#54): what audio needs, in what form, at what rate, under which
 threading and determinism rules. It is written so that the physics component can be designed
 against it.
 
@@ -316,3 +316,17 @@ replaced by real-time simulation there until rebaked.
   levels; each optional capability toggled on and off at run time, at random ticks, never
   produces an error, a click or a stuck voice; every preset × every capability set resolves to the
   levels of the §1.1 table (an exhaustive table test).
+
+## 7. 2D physics (DECISIONS #54)
+
+A 2D physics engine implements the same contract through its bridge; audio's core stays 3D.
+
+| Contract item | 2D |
+|---|---|
+| Positions, normals, velocities (N5, N6) | lifted to the plane by the bridge (`Plane2D::lift`: side view `(x, y) → (x, y, 0)`, top-down `(x, y) → (x, 0, −y)`), scaled by `units_per_meter`; angular velocity is the scalar about the plane normal |
+| Ray queries (N1) | the bridge casts 2D rays in the plane against segments and polygons (occlusion), or hands the extruded scene to the forked BVH (`GeometryDesc::extrude_2d`, used for reflections in a slab between floor and ceiling) |
+| Collider shapes (N14) | circle → disc, box and convex polygon → plate (thickness `shape_thickness`, default a tenth of the smaller side), edge or chain → bar, capsule → bar with round ends |
+| Contacts, fracture, fluids (N5, N9, N12) | as in 3D, lifted; a 2D contact has one or two points |
+| Media and zones (N7, room acoustics level 1) | 2D volumes extruded like the geometry |
+
+The levels of §1.1 apply unchanged; a 2D rigid-body engine provides the same base set.

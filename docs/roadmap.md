@@ -10,23 +10,25 @@ milestones that need it, so the first sound plays before the propagation is fork
 | M1 | 0.1.0 | Core: forked math, FFT, SH; exchange kit; `JobExecutor`; resampler |
 | M2 | 0.2.0 | DSP: forked buffers, filters, models, SOFA, HRTF, every effect |
 | M3 | 0.3.0 | First sound: mixer, voices, buses, `AudioEngine`, clips, null and offline devices |
-| M4 | 0.4.0 | Geometry: scene, BVH, occlusion and transmission every tick |
+| M4 | 0.4.0 | Geometry: scene, BVH, occlusion and transmission every tick; the 2D mode |
 | M5 | 0.5.0 | Reflections, reverb, pathing, probes, baking |
 | M6 | 0.6.0 | Physical sound: contact synthesis, propagation delay and Doppler, atmosphere, media |
 | M7 | 0.7.0 | OS devices and recovery; streaming; FLAC and Vorbis |
 | M8 | 0.8.0 | Bridges: pragma physics, pragma_ecs |
-| M9 | 0.9.0 | Hardening: soak, fuzzing, determinism suite, benches, semver |
-| M10 | 1.0.0 | API review, publication |
+| M9 | 0.9.0 | GPU acceleration on `pragma_rhi`: baking, reflections, tail convolution |
+| M10 | 0.10.0 | Hardening: soak, fuzzing, determinism suite, benches, semver |
+| M11 | 1.0.0 | API review, publication |
 
 ## M0 — Foundation and design ✅
 
-- [x] Workspace: ten crates in six layers (`layers.toml`), facade features `acoustics`, `synth`,
-      `sofa`, `assets`, `device`; edition 2024, toolchain 1.99.0, MSRV 1.88, the ecosystem's lints
+- [x] Workspace: eleven crates in six layers (`layers.toml`), facade features `acoustics`, `synth`,
+      `sofa`, `assets`, `device`, `gpu`; edition 2024, toolchain 1.99.0, MSRV 1.88, the ecosystem's lints
 - [x] `AudioError`; `pragma_core` 1.1 re-exported
 - [x] Checks: `deny.toml`, `tools/audit_workspace.py`, CI on Windows and Linux (fmt, clippy, tests,
       docs, each facade feature, MSRV, cargo-deny, audit)
 - [x] Design: architecture, the fork plan with the measured defects of steam-audio-rust, the
-      decision log #1–#53 (consolidated before implementation), this roadmap, the performance
+      decision log #1–#59 (consolidated before implementation), 2D games (#54), GPU acceleration
+      (`docs/gpu.md`), this roadmap, the performance
       catalogue and budgets (`docs/performance.md`); Apache-2.0 + NOTICE
 - [x] The physics coupling contract (`docs/physics.md`): what audio needs from the physics engine,
       the data and traits, the frame-graph order, synthesis, timing, media, failures
@@ -98,6 +100,9 @@ directivity, deterministically offline, with zero allocations per tick and per b
 - [ ] S14: scene, static and instanced meshes, materials, BVH with bounded depth and fixed
       traversal stacks, built on the executor and swapped at a fixed tick
 - [ ] Geometry versions and changes (#39); dynamic bodies as instanced meshes from body states
+- [ ] 2D (#54): `SpatialMode::TwoD` (side and top-down), the offset listener, in-plane distance,
+      extrusion of 2D geometry, 2D occlusion in the plane (O44); tests: no panning jumps across the
+      screen, extruded vs 3D-modelled scenes
 - [ ] S15: direct simulator (raycast and volumetric occlusion, transmission) in `audio.direct`,
       ranked by audibility, `parallel_for`; amortized: importance-based rates, coherence skip,
       adaptive rays, coherent ray batches (#46, O23–O26); parallel BVH build (O33)
@@ -136,6 +141,8 @@ corners, and a failing or late job is never audible as a glitch.
       (#48), ladder steps (modes 32 → 16 → 8 → clip); vectorized modal banks, excitation tables
       (O13–O14); O(n) contact culling and pair merging (O19)
 - [ ] The acoustic material table with class presets (#53)
+- [ ] 2D physics through the contract (`docs/physics.md` §7): lifting, 2D shapes to modal families,
+      reflections in a slab (O45)
 - [ ] Propagation delay and Doppler for every spatial voice: taps per path, undelayed
       convolution send, read offsets for clips, tiered buffers (#36, #43, O1–O2); time scale (#42)
 - [ ] Atmosphere: speed of sound, ISO 9613-1 air absorption (#37); media volumes, underwater
@@ -169,7 +176,23 @@ never stops or crashes the game and the sound comes back by itself.
 - [ ] `pragma_audio_ecs` (layer 6): `AudioEmitter`, `AudioListener`, `AudioGeometry` components,
       change-detected systems producing `AudioCommands`
 
-## M9 — Hardening (0.9.0)
+## M9 — GPU acceleration (0.9.0)
+
+Needs the `pragma_rhi` additions of `docs/gpu.md` §8 (A1–A8), each landed upstream first (#59).
+
+- [ ] M9a: `pragma_audio_gpu`, the `audio.gpu` task and its own compute-only device; residency of
+      the acoustic scene; compute BVH traversal and hardware ray queries; integer energy
+      accumulation with ordered reductions; reconstruction and FFT partitioning; GPU baking (W1–W3)
+- [ ] M9b: long-tail convolution with the tail rings and the standby parametric tail (W4);
+      occlusion at scale (W5); the shared-device mode
+- [ ] `GpuBudget` with timestamps, sliced dispatches, the GPU ladder, device-loss recovery (#58)
+- [ ] Tests on WARP and lavapipe against the CPU oracle; stalled-GPU and device-loss injection;
+      benches (rays per second, bake time, tail cost)
+
+**Done when** a level bakes an order of magnitude faster, reflections update for more sources at
+the same CPU cost, and pulling the GPU away mid-session (device loss, a stall) is not audible.
+
+## M10 — Hardening (0.10.0)
 
 - [ ] Soak test (10 min, 1 000 voices, contact storms, destruction, scene swaps, device flaps):
       zero underruns at target load
@@ -178,15 +201,15 @@ never stops or crashes the game and the sound comes back by itself.
 - [ ] Bench gate on PRs, `cargo semver-checks`, performance targets of architecture §12 fixed
 - [ ] Profiling with `puffin`; block-timing ring
 
-## M10 — 1.0 (1.0.0)
+## M11 — 1.0 (1.0.0)
 
 - [ ] API review, every public item documented with an example, MSRV and versioning policy
 - [ ] Publication to crates.io (`publish = true`)
 
 ## After 1.0
 
-Multiple listeners, GPU acceleration through `pragma_rhi`, Opus/MP3, an event layer as a separate
-component, hand-written SIMD after profiling (architecture §14).
+Multiple listeners, GPU impact render-ahead, Opus/MP3, an event layer as a separate
+component, hand-written SIMD after profiling (architecture §16).
 
 ## Out of scope
 
@@ -211,3 +234,5 @@ capture, plugin hosting (VST/CLAP), the C API of Steam Audio, Steam Audio's GPU 
 | R11: the sound changes audibly when a solver is toggled during play | levels switch only for new sounds; the table test and the toggle fuzz of `docs/physics.md` §6; `AudioReport` says why |
 | R12: an optimization leaves the sound wrong (a cached occlusion, a merged voice, a culled event) | every shortcut has a reset condition (`docs/performance.md`); A/B tests render the same session with all optimizations off and compare loudness per band and onset times within tolerance |
 | R13: preallocation for the worst case costs too much memory on small devices | pools sized by `AudioLimits` per preset, reported per pool (#50); the budget in `docs/performance.md` §3 measured in M3/M5 |
+| R14: audio GPU work hurts the renderer's frame or trips driver timeouts | own device, sliced dispatches under 1 ms, `GpuBudget` halved when GPU-bound, timestamps (#58); off by default |
+| R15: the `pragma_rhi` additions (ray queries are experimental in wgpu) arrive late | compute traversal needs only A2–A3 and A5–A6; hardware ray queries are optional (A1); the CPU path is complete without any of it |

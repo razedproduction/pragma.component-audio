@@ -17,7 +17,7 @@ never leave the sound wrong.
    recompute them at the rate they change (#46), never less often than a reset condition demands.
 4. **Scale by the developer's levels first, the CPU's ladder second** (#41, #19).
 5. **Measure.** Benchmarks per effect and per stage, per-voice cost accounting in `AudioReport`,
-   a bench gate on PRs from M9.
+   a bench gate on PRs from M10.
 
 ## 2. Catalogue
 
@@ -70,7 +70,18 @@ never leave the sound wrong.
 | O33 | **Parallel BVH build** (binned SAH on the pool) and transform-only updates for instanced meshes | scene loads in parallel; moving doors cost nothing to rebuild | | #31 | M4 |
 | O34 | **IR partitioning on the job**, not on the output thread | the swap is a pointer exchange | | #27 | M5 |
 
-### 2.4 Assets and memory
+### 2.4 GPU and 2D
+
+| # | Optimization | Gain | Notes | Decision | Milestone |
+|---|---|---|---|---|---|
+| O40 | **GPU baking** of reflections, path visibility and probes | *est.* 10–50× faster bakes than the CPU pool | `docs/gpu.md` W1 | #55 | M9 |
+| O41 | **GPU real-time reflections and IR reconstruction** | more sources and rays, or a shorter period, at no CPU cost | integer accumulation keeps one GPU deterministic | #55, #57 | M9 |
+| O42 | **GPU long-tail convolution** behind the CPU hybrid head | full convolution reverb at the CPU cost of hybrid | standby parametric tail on late blocks | #55 | M9 |
+| O43 | **GPU occlusion at scale** (one tick of latency) | thousands of emitters per tick | | #55 | M9 |
+| O44 | **2D occlusion in the plane**: segment casts instead of triangles | *est.* an order of magnitude fewer intersection tests | the extruded BVH only for reflections | #54 | M4 |
+| O45 | **2D reflections in a slab**: rays bounded by floor and ceiling | fewer bounces wasted escaping | | #54 | M5 |
+
+### 2.5 Assets and memory
 
 | # | Optimization | Gain | Notes | Decision | Milestone |
 |---|---|---|---|---|---|
@@ -101,7 +112,7 @@ Every pool is capped by `AudioLimits` and its usage is in `AudioReport` (#50).
 
 | Stage | Target (default settings) | Checked |
 |---|---|---|
-| Output thread | 64 real voices (HRTF) + 32 contact voices + reflection mix within 30 % of a 256-frame block at 48 kHz on one core of the ecosystem's reference machine | M3, M6, gate in M9 |
+| Output thread | 64 real voices (HRTF) + 32 contact voices + reflection mix within 30 % of a 256-frame block at 48 kHz on one core of the ecosystem's reference machine | M3, M6, gate in M10 |
 | `audio.physics` | 1 024 contact events per tick within 0.2 ms | M6 |
 | `audio.direct` | 256 emitters within 1 ms on the pool | M4 |
 | `audio.publish` | 4 096 voices ranked and published within 0.3 ms | M3 |
@@ -117,16 +128,15 @@ what the default settings must achieve *without* the ladder stepping down.
   per mode count and contact classification per event count (M6).
 - Counters per stage and per voice chain type in `AudioReport`, the output thread's block-timing
   ring, `tracing`/`puffin` scopes on every task and job.
-- Replay-based benchmarks (M9): a recorded session rendered offline, timed per stage, compared
+- Replay-based benchmarks (M10): a recorded session rendered offline, timed per stage, compared
   between builds by the bench gate.
 
 ## 6. Considered and not done (now)
 
 | Idea | Why not |
 |---|---|
-| Real-time worker threads for the mixer | the component owns one thread (#9); the Ambisonic bus and HDR culling remove most per-voice cost instead. Revisited with measurements after M9 |
+| Real-time worker threads for the mixer | the component owns one thread (#9); the Ambisonic bus and HDR culling remove most per-voice cost instead. Revisited with measurements after M10 |
 | Mixing ahead on the pool (render-ahead) | pool tasks are not real-time: a long frame task would become a dropout, and the extra blocks of buffering add latency |
 | Runtime SIMD dispatch, hand-written intrinsics | needs `unsafe` (#32); auto-vectorized SoA first, measured |
-| GPU convolution or ray tracing | growth path through `pragma_rhi` after 1.0 (architecture §14) |
 | Fixed-point or `f16` processing | precision loss in feedback filters and reverbs; parity with the goldens would break |
 | Lower internal sample rate for distant voices only | resampling per voice costs more than it saves at these voice counts; 24 kHz is offered globally for the `Low` preset instead (O17) |

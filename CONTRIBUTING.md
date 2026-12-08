@@ -24,7 +24,7 @@ The parity suite needs upstream test data that is not committed; fetch it once (
 python tools/fetch_test_data.py
 ```
 
-Fuzzing (`fuzz/`, nightly), benchmarks with the bench gate and semver checks (M9) join this list
+Fuzzing (`fuzz/`, nightly), benchmarks with the bench gate and semver checks (M10) join this list
 in their milestones, with the same tools as pragma.core.
 
 ## Module contract
