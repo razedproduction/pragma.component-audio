@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Design: physical sound coupled with the physics engine (`docs/physics.md`, DECISIONS #33–#40):
+  what audio needs from physics (ray queries and snapshots, acoustic materials, contacts with
+  sub-step times, kinematics, media, atmosphere, structural and fluid events, geometry changes),
+  the contract types and the `AcousticRayTracer` trait, contact sound synthesis, sample-accurate
+  event timing, propagation delay and Doppler, ISO 9613-1 air absorption, media, the bridge crate.
+- `pragma_audio_synth` (layer 3) and the facade feature `synth`.
+
+### Changed
+
+- Layers: `pragma_audio_mixer` moves to 4 (it plays synthesized voices), the facade to 5, the
+  bridges to 6. Roadmap: M6 is now "Physical sound"; devices, bridges, hardening and 1.0 move to
+  M7–M10. DECISIONS #1 amended by #33 (synthesis is in scope).
+
 ## [0.0.1] - 2026-12-08
 
 The repository foundation and the design (M0).

@@ -1,6 +1,6 @@
 //! Sound assets for the pragma audio component.
 //!
-//! **Status: M0, repository foundation.** Planned (roadmap M3 clips and WAV, M6 streaming and
+//! **Status: M0, repository foundation.** Planned (roadmap M3 clips and WAV, M7 streaming and
 //! compressed codecs; `docs/architecture.md` §8):
 //!
 //! - **Clips**: decoded PCM shared between voices, loaded on the engine's executor; a clip that

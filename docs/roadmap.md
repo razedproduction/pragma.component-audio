@@ -12,20 +12,23 @@ milestones that need it, so the first sound plays before the propagation is fork
 | M3 | 0.3.0 | First sound: mixer, voices, buses, `AudioEngine`, clips, null and offline devices |
 | M4 | 0.4.0 | Geometry: scene, BVH, occlusion and transmission every tick |
 | M5 | 0.5.0 | Reflections, reverb, pathing, probes, baking |
-| M6 | 0.6.0 | OS devices and recovery; streaming; FLAC and Vorbis |
-| M7 | 0.7.0 | ECS bridge |
-| M8 | 0.8.0 | Hardening: soak, fuzzing, determinism suite, benches, semver |
-| M9 | 1.0.0 | API review, publication |
+| M6 | 0.6.0 | Physical sound: contact synthesis, propagation delay and Doppler, atmosphere, media |
+| M7 | 0.7.0 | OS devices and recovery; streaming; FLAC and Vorbis |
+| M8 | 0.8.0 | Bridges: pragma physics, pragma_ecs |
+| M9 | 0.9.0 | Hardening: soak, fuzzing, determinism suite, benches, semver |
+| M10 | 1.0.0 | API review, publication |
 
 ## M0 — Foundation and design ✅
 
-- [x] Workspace: nine crates in five layers (`layers.toml`), facade features `acoustics`, `sofa`,
+- [x] Workspace: ten crates in six layers (`layers.toml`), facade features `acoustics`, `sofa`,
       `assets`, `device`; edition 2024, toolchain 1.99.0, MSRV 1.88, the ecosystem's lints
 - [x] `AudioError`; `pragma_core` 1.1 re-exported
 - [x] Checks: `deny.toml`, `tools/audit_workspace.py`, CI on Windows and Linux (fmt, clippy, tests,
       docs, each facade feature, MSRV, cargo-deny, audit)
 - [x] Design: architecture, the fork plan with the measured defects of steam-audio-rust, the
-      decision log #1–#32, this roadmap; Apache-2.0 + NOTICE
+      decision log #1–#40, this roadmap; Apache-2.0 + NOTICE
+- [x] The physics coupling contract (`docs/physics.md`): what audio needs from the physics engine,
+      the data and traits, the frame-graph order, synthesis, timing, media, failures
 
 ## M1 — Core (0.1.0)
 
@@ -37,6 +40,8 @@ milestones that need it, so the first sound plays before the propagation is fork
       `loom` models; the Speex resampler moved from the SOFA reader
 - [ ] Ids (`EmitterId`, `VoiceId`, `BusId`, …), `AudioCommands` with validation, `AudioSettings`,
       `AudioLimits`, the sample clock
+- [ ] The physics contract types (`PhysicsFrame`, `ContactEvent`, `BodyState`, `AcousticMaterial`,
+      `Atmosphere`, media, structural and fluid events) with validation
 
 **Done when** the forked core passes its parity at upstream tolerances and the exchange kit
 passes `loom`.
@@ -75,8 +80,11 @@ directivity, deterministically offline, with zero allocations per tick and per b
 
 ## M4 — Geometry (0.4.0)
 
+- [ ] `AcousticRayTracer` (the forked `RayTracer`, batched, typed batches, deterministic ties);
+      a scripted test implementation standing in for physics
 - [ ] S14: scene, static and instanced meshes, materials, BVH with bounded depth and fixed
       traversal stacks, built on the executor and swapped at a fixed tick
+- [ ] Geometry versions and changes (#39); dynamic bodies as instanced meshes from body states
 - [ ] S15: direct simulator (raycast and volumetric occlusion, transmission) in `audio.direct`,
       ranked by audibility, `parallel_for`
 - [ ] Occlusion and transmission in the voice chain; `AudioDebug` occlusion rays
@@ -99,7 +107,25 @@ per-tick budget, deterministic on 1 and N workers.
 **Done when** rooms sound like their geometry and materials, hidden sources are heard around
 corners, and a failing or late job is never audible as a glitch.
 
-## M6 — Devices, streaming, codecs (0.6.0)
+## M6 — Physical sound (0.6.0)
+
+- [ ] `audio.physics` task: `PhysicsFrame` in, validation, culling by energy, merging per pair,
+      classification (impact / sliding / rolling), emitters on bodies, interpolated kinematics
+- [ ] Sample-accurate event scheduling with a fixed latency (#35); discontinuity handling
+- [ ] `pragma_audio_synth`: modal banks (analytic shape families; FEM modes from assets), Hertz
+      impact pulses, friction and rolling excitation, recorded layers; fracture, joints, bubbles
+- [ ] Contact voices in the mixer with their own budget and ladder steps (modes 32 → 16 → 8 → clip)
+- [ ] Propagation delay line and Doppler for every spatial voice (#36)
+- [ ] Atmosphere: speed of sound, ISO 9613-1 air absorption (#37); media volumes, underwater
+      listener, boundary losses (#38); wind noise
+- [ ] Tests: analytic mode frequencies, energy scaling, onset timing ± 1 sample at any tick rate,
+      Doppler within 0.5 %, 10 000 contacts per tick for 60 s with bounded task time
+
+**Done when** a scripted physics scene (a box dropped on a metal plate, sliding down a wooden
+ramp, rolling into water) sounds as it moves — different for every mass, speed, material and
+shape — with no recorded clip, deterministic on 1 and N workers.
+
+## M7 — Devices, streaming, codecs (0.7.0)
 
 - [ ] WASAPI backend (shared, event-driven, device-change notifications, MMCSS); ALSA loaded at
       run time; `pragma_audio_device` joins `unsafe_allowed` with a budget (#18)
@@ -111,20 +137,25 @@ corners, and a failing or late job is never audible as a glitch.
 **Done when** unplugging headphones, switching the default device or killing the sound server
 never stops or crashes the game and the sound comes back by itself.
 
-## M7 — ECS bridge (0.7.0)
+## M8 — Bridges (0.8.0)
 
-- [ ] `pragma_audio_ecs` (layer 5): `AudioEmitter`, `AudioListener`, `AudioGeometry` components,
+- [ ] `pragma_audio_physics` (layer 6): the contract implemented for the pragma physics
+      component — `AcousticRayTracer` over its colliders (live and snapshots, or the BVH mirror),
+      `PhysicsFrame` from its events, the shared material table; the contract tests of
+      `docs/physics.md` §6. Depends on the physics component existing (risk R9)
+- [ ] `pragma_audio_ecs` (layer 6): `AudioEmitter`, `AudioListener`, `AudioGeometry` components,
       change-detected systems producing `AudioCommands`
 
-## M8 — Hardening (0.8.0)
+## M9 — Hardening (0.9.0)
 
-- [ ] Soak test (10 min, 1 000 voices, scene swaps, device flaps): zero underruns at target load
+- [ ] Soak test (10 min, 1 000 voices, contact storms, destruction, scene swaps, device flaps):
+      zero underruns at target load
 - [ ] Fuzzing of every parser and of command streams in CI (nightly job)
 - [ ] Recording and replay; replay-based benchmarks
 - [ ] Bench gate on PRs, `cargo semver-checks`, performance targets of architecture §12 fixed
 - [ ] Profiling with `puffin`; block-timing ring
 
-## M9 — 1.0 (1.0.0)
+## M10 — 1.0 (1.0.0)
 
 - [ ] API review, every public item documented with an example, MSRV and versioning policy
 - [ ] Publication to crates.io (`publish = true`)
@@ -151,4 +182,6 @@ capture, plugin hosting (VST/CLAP), the C API of Steam Audio, Steam Audio's GPU 
 | R5: device backends behave differently on real hardware than in CI | scripted fake backend for recovery logic; a manual test matrix (USB headset unplug, Bluetooth, HDMI) per release; null fallback always |
 | R6: divergence from steam-audio-rust makes upstream fixes hard to take | upstream module structure kept (`docs/fork.md` §3), fork header per file, numerical fixes go upstream first (#6) |
 | R7: the 5.3 MB built-in HRTF and ~13 MB of goldens inflate the repository | goldens per slice only, `.gitattributes` binary; the HRTF behind a feature; LFS if the repository passes 100 MB |
+| R9: the pragma physics component does not exist yet, or cannot provide query snapshots or sub-step contact times | the contract is audio-side traits and data (#40); everything up to M7 works with the forked BVH and game-fed events; the bridge's BVH mirror covers missing snapshots; `docs/physics.md` is written to be designed against |
+| R10: synthesized sounds sound "synthetic" | recorded layers per material pair (#34); FEM modes from the physics pipeline; listening tests against recordings of the M6 scene |
 | R8: scope creep ("the audio engine could also do events/music/voice chat") | "Out of scope" + DECISIONS #1 |

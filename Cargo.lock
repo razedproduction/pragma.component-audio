@@ -207,6 +207,7 @@ dependencies = [
  "pragma_audio_device",
  "pragma_audio_dsp",
  "pragma_audio_mixer",
+ "pragma_audio_synth",
 ]
 
 [[package]]
@@ -253,6 +254,7 @@ version = "0.0.1"
 dependencies = [
  "pragma_audio_core",
  "pragma_audio_dsp",
+ "pragma_audio_synth",
 ]
 
 [[package]]
@@ -264,6 +266,14 @@ name = "pragma_audio_sofa"
 version = "0.0.1"
 dependencies = [
  "pragma_audio_core",
+]
+
+[[package]]
+name = "pragma_audio_synth"
+version = "0.0.1"
+dependencies = [
+ "pragma_audio_core",
+ "pragma_audio_dsp",
 ]
 
 [[package]]

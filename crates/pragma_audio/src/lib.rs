@@ -1,6 +1,8 @@
-//! A fast, fault-tolerant spatial audio engine for game engines and frameworks built on
-//! [`pragma_core`](https://docs.rs/pragma_core): HRTF rendering, occlusion, transmission,
-//! reflections and pathing from a reworked fork of
+//! A fast, fault-tolerant, physically based audio engine for game engines and frameworks built
+//! on [`pragma_core`](https://docs.rs/pragma_core). Sound is computed from the physics world:
+//! contacts synthesize sounds, colliders and materials shape propagation, motion makes Doppler
+//! (`docs/physics.md`). HRTF rendering, occlusion, transmission, reflections and pathing come
+//! from a reworked fork of
 //! [steam-audio-rust](https://github.com/razedproduction/steam-audio-rust), the pure-Rust port of
 //! Valve's Steam Audio.
 //!
@@ -15,6 +17,7 @@
 //! | — | always | `pragma_audio_dsp`: HRTF, effects, models | [`dsp`] |
 //! | — | always | `pragma_audio_mixer`: voices, buses, the quality ladder | [`mixer`] |
 //! | `acoustics` | ✅ | `pragma_audio_acoustics`: occlusion, reflections, pathing, baking | `acoustics` |
+//! | `synth` | ✅ | `pragma_audio_synth`: physical sounds from contacts, fractures, fluids | `synth` |
 //! | `sofa` | ✅ | `pragma_audio_sofa` through the DSP crate: SOFA HRTF files | — |
 //! | `assets` | ✅ | `pragma_audio_assets`: clips, streaming, codecs | `assets` |
 //! | `device` | ✅ | `pragma_audio_device`: WASAPI, ALSA, null and offline devices | `device` |
@@ -36,6 +39,11 @@ pub use pragma_audio_mixer as mixer;
 /// (`pragma_audio_acoustics`).
 #[cfg(feature = "acoustics")]
 pub use pragma_audio_acoustics as acoustics;
+
+/// Physically based synthesis: modal resonators, contact, structural and fluid sounds
+/// (`pragma_audio_synth`).
+#[cfg(feature = "synth")]
+pub use pragma_audio_synth as synth;
 
 /// Sound assets: clips, streaming, codecs (`pragma_audio_assets`).
 #[cfg(feature = "assets")]

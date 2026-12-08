@@ -24,7 +24,7 @@ The parity suite needs upstream test data that is not committed; fetch it once (
 python tools/fetch_test_data.py
 ```
 
-Fuzzing (`fuzz/`, nightly), benchmarks with the bench gate and semver checks (M8) join this list
+Fuzzing (`fuzz/`, nightly), benchmarks with the bench gate and semver checks (M9) join this list
 in their milestones, with the same tools as pragma.core.
 
 ## Module contract
@@ -62,7 +62,7 @@ is a bug, not a flake.
 
 ## `unsafe`
 
-Forbidden everywhere (`#![forbid(unsafe_code)]`, DECISIONS #18). From M6 it is allowed only in
+Forbidden everywhere (`#![forbid(unsafe_code)]`, DECISIONS #18). From M7 it is allowed only in
 `pragma_audio_device`, for the operating-system interfaces. Allowing it anywhere else needs a
 decision record first; then the crate goes into `unsafe_allowed` in `layers.toml`, every file
 gets a budget in `[unsafe_budget]`, every block a `// SAFETY:` comment.

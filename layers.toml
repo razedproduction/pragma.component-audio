@@ -4,7 +4,7 @@
 #
 # pragma.core (`pragma_core` from crates.io) sits below every layer here (DECISIONS.md #2).
 
-# Crates where unsafe is allowed. Empty until M6, when pragma_audio_device joins for the
+# Crates where unsafe is allowed. Empty until M7, when pragma_audio_device joins for the
 # operating-system audio interfaces (DECISIONS.md #18).
 unsafe_allowed = []
 
@@ -16,9 +16,11 @@ pragma_audio_assets    = 1   # clips, streaming, codecs
 pragma_audio_device    = 1   # output devices: WASAPI, ALSA, null, offline
 pragma_audio_dsp       = 2   # buffers, filters, models, HRTF, effects
 pragma_audio_acoustics = 3   # geometry, BVH, direct / reflection / path simulation, probes, baking
-pragma_audio_mixer     = 3   # voices, per-voice chain, buses, quality ladder
-pragma_audio           = 4   # AudioEngine (frame-graph tasks) + facade
-# pragma_audio_ecs     = 5   # the optional pragma_ecs bridge (roadmap M7, DECISIONS.md #23)
+pragma_audio_synth     = 3   # modal resonators, contact / structural / fluid excitations (DECISIONS.md #34)
+pragma_audio_mixer     = 4   # voices, per-voice chain, propagation delay, buses, quality ladder
+pragma_audio           = 5   # AudioEngine (frame-graph tasks) + facade
+# pragma_audio_ecs     = 6   # the optional pragma_ecs bridge (roadmap M8, DECISIONS.md #23)
+# pragma_audio_physics = 6   # the physics bridge (roadmap M8, DECISIONS.md #40)
 
 [allow]
 

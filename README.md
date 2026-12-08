@@ -4,9 +4,12 @@
 ![MSRV](https://img.shields.io/badge/MSRV-1.88-orange)
 ![License](https://img.shields.io/badge/license-Apache--2.0-blue)
 
-**pragma.component-audio** is a pure-Rust spatial audio engine for game engines and frameworks
-built on [pragma.core](https://github.com/razedproduction/pragma.core): HRTF rendering,
-occlusion, transmission, reflections, reverb and sound paths around walls, from a reworked fork of
+**pragma.component-audio** is a pure-Rust, physically based audio engine for game engines and
+frameworks built on [pragma.core](https://github.com/razedproduction/pragma.core). Its sound is
+computed from the physics world: contacts synthesize impacts, scrapes and rolling from mass,
+speed, material and shape; colliders and materials shape the propagation; motion makes Doppler;
+air and water set the speed and colour of sound. HRTF rendering, occlusion, transmission,
+reflections, reverb and sound paths around walls come from a reworked fork of
 [steam-audio-rust](https://github.com/razedproduction/steam-audio-rust), the pure-Rust port of
 Valve's [Steam Audio](https://github.com/ValveSoftware/steam-audio).
 
@@ -61,6 +64,12 @@ everything else to the ecosystem's rules, slice by slice.
   simulation per emitter (not per voice), occlusion every tick in parallel on the engine's pool,
   reflections and pathing as budgeted background jobs, reflections mixed in the Ambisonic domain
   with shared FFTs.
+- **Physical sound** ([docs/physics.md](docs/physics.md)). Coupled with the physics engine
+  through a data contract: its colliders are the acoustic geometry (no second scene), its contact
+  events drive modal synthesis (analytic or FEM modes, Hertz impact pulses, friction and rolling
+  excitation), events land sample-accurately from their time inside the physics step, a
+  propagation delay line gives arrival time and Doppler, the atmosphere gives the speed of sound
+  and ISO 9613-1 air absorption, water volumes change the medium.
 - **Steam Audio's acoustics.** HRTF (built-in CIPIC, `.hrtf`, SOFA), panning and surround,
   Ambisonics, distance, air absorption, directivity, occlusion and transmission through materials,
   real-time and baked reflections, parametric / hybrid / convolution reverb, pathing with probes,
@@ -81,9 +90,11 @@ everything else to the ecosystem's rules, slice by slice.
 | 1 | `pragma_audio_device` | WASAPI, ALSA, null and offline devices; the output thread | `device` |
 | 2 | `pragma_audio_dsp` | Forked buffers, filters, models, HRTF, effects | always |
 | 3 | `pragma_audio_acoustics` | Forked geometry, BVH, simulation, probes, pathing, baking | `acoustics` |
-| 3 | `pragma_audio_mixer` | Voices, buses, the voice chain, limiter, quality ladder | always |
-| 4 | `pragma_audio` | `AudioEngine` (frame-graph tasks) and facade | — |
-| 5 | `pragma_audio_ecs` | Optional `pragma_ecs` bridge (M7) | — |
+| 3 | `pragma_audio_synth` | Modal resonators; contact, structural and fluid sounds | `synth` |
+| 4 | `pragma_audio_mixer` | Voices, propagation delay, buses, the voice chain, limiter, quality ladder | always |
+| 5 | `pragma_audio` | `AudioEngine` (frame-graph tasks) and facade | — |
+| 6 | `pragma_audio_physics` | Bridge to the pragma physics component (M8) | — |
+| 6 | `pragma_audio_ecs` | Optional `pragma_ecs` bridge (M8) | — |
 
 ## Building
 
@@ -102,7 +113,7 @@ The same rules as pragma.core, checked in CI on every PR:
 - **Pure Rust.** No C/C++ compiled into the dependency tree (`cargo deny`, `tools/audit_workspace.py`).
 - **No panics in the library.** `unwrap`/`expect`/`panic!`/unchecked indexing are denied by lints,
   in the forked code too; failures are typed `#[non_exhaustive]` errors or reported degradations.
-- **No `unsafe`.** `#![forbid(unsafe_code)]` in every crate; from M6 only the device crate may use
+- **No `unsafe`.** `#![forbid(unsafe_code)]` in every crate; from M7 only the device crate may use
   it, for the operating-system audio interfaces, under a budget ([DECISIONS #18](DECISIONS.md)).
 - **Layered.** Crates depend only on lower layers (`layers.toml`).
 - **Parity.** Forked modules pass the golden data of Steam Audio's C++ at their slice's tolerance.
@@ -115,6 +126,7 @@ plugins), x86_64; the null and offline devices everywhere, so CI needs no sound 
 ## Documentation
 
 - [Architecture](docs/architecture.md)
+- [Physics coupling](docs/physics.md)
 - [The Steam Audio fork](docs/fork.md) and its [deviations](docs/deviations.md)
 - [Roadmap](docs/roadmap.md)
 - [Decision log](DECISIONS.md)

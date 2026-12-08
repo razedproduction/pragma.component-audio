@@ -18,6 +18,9 @@
 //!   the real-time thread, so that it never allocates, locks or waits (DECISIONS.md #12).
 //! - **Settings, the clock and reports**: `AudioSettings`, the sample clock, `AudioReport` and
 //!   the mixer's counters (underruns, budget overruns, quarantines, peak levels).
+//! - **The physics contract** (`physics`): `PhysicsFrame`, `ContactEvent`, `BodyState`,
+//!   `AcousticMaterial`, media and atmosphere — the plain data through which a physics engine
+//!   drives the sound (`docs/physics.md`, DECISIONS.md #33).
 //! - **The job executor**: `JobExecutor`, the interface through which the acoustics run their
 //!   parallel work on the engine's `pragma_core` pool instead of threads of their own
 //!   (DECISIONS.md #9).

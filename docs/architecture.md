@@ -2,7 +2,8 @@
 
 Status: **design** (M0). Nothing below is implemented yet except the crate layout and
 `AudioError`; each section names the milestone that implements it (`docs/roadmap.md`). The
-reasons are in `DECISIONS.md`; the plan for the forked Steam Audio code is in `docs/fork.md`.
+reasons are in `DECISIONS.md`; the plan for the forked Steam Audio code is in `docs/fork.md`;
+the contract with the physics engine is in `docs/physics.md`.
 API sketches are illustrative: names and signatures are settled in the milestone that implements
 them and recorded there.
 
@@ -16,45 +17,52 @@ The goals, in order of priority when they conflict:
 3. **Speed.** Steady-state ticks and blocks allocate nothing; simulation runs in parallel on the
    engine's pool; cost scales with what is audible, not with what exists (virtual voices,
    audibility-ranked simulation).
-4. **Fidelity.** The acoustics and DSP compute what Steam Audio computes, proven by its C++
-   goldens (#7).
+4. **Physical fidelity.** Sound is computed from the physics world (#33): contacts synthesize
+   it, colliders and materials propagate it, motion delays and shifts it, media colour it. The
+   acoustics and DSP compute what Steam Audio computes, proven by its C++ goldens (#7).
 5. **The ecosystem's rules.** Pure Rust, no `unsafe` outside the device crate, no panics, typed
    errors, layered crates, determinism, every property checked in CI.
 
 ## 1. Place in the stack
 
 ```
-engine / game              game loop, transforms, gameplay sounds, level geometry, asset files
-pragma_audio_ecs           optional bridge: ECS components → AudioCommands                 (M7)
+engine / game              game loop, transforms, gameplay sounds, asset files
+pragma_audio_physics       bridge: physics world → AcousticRayTracer + PhysicsFrame         (M8)
+pragma_audio_ecs           optional bridge: ECS components → AudioCommands                 (M8)
 pragma_audio               AudioEngine (frame-graph tasks) + facade                       <- this repository
-  ├─ pragma_audio_mixer    voices, per-voice chain, buses, limiter, quality ladder
-  ├─ pragma_audio_acoustics geometry, BVH, direct / reflection / path simulation, probes, baking
+  ├─ pragma_audio_mixer    voices, propagation delay, per-voice chain, buses, limiter, ladder
+  ├─ pragma_audio_synth    modal resonators; contact, structural, fluid sounds
+  ├─ pragma_audio_acoustics AcousticRayTracer, BVH, direct / reflection / path simulation, media
   ├─ pragma_audio_dsp      buffers, filters, models, HRTF, effects                     (forked)
   ├─ pragma_audio_sofa     SOFA reader                                                 (forked)
   ├─ pragma_audio_assets   clips, streaming, codecs
   ├─ pragma_audio_device   WASAPI, ALSA, null, offline; the output thread
   └─ pragma_audio_core     math, FFT, SH (forked); ids, commands, RT exchange kit, JobExecutor
 pragma_core (1.x)          thread pool, frame graph, async tasks
+                           (physics engine: a sibling component, reached only through the bridge, #40)
 ```
 
 ## 2. Crates and layers
 
 | Layer | Crate | Contents |
 |---|---|---|
-| 0 | `pragma_audio_core` | forked math (vectors, quaternions, coordinate spaces, FFT, array math, SH, sampling, RNGs), the Speex resampler, `AudioError`, ids, `AudioCommands`, `AudioSettings`, `AudioLimits`, the sample clock, reports, the real-time exchange kit (`rt`), `JobExecutor` |
+| 0 | `pragma_audio_core` | forked math (vectors, quaternions, coordinate spaces, FFT, array math, SH, sampling, RNGs), the Speex resampler, `AudioError`, ids, `AudioCommands`, `AudioSettings`, `AudioLimits`, the sample clock, reports, the real-time exchange kit (`rt`), `JobExecutor`, the physics contract data (`physics`) |
 | 0 | `pragma_audio_parity` | golden data and tolerances; dev dependency only |
 | 1 | `pragma_audio_sofa` | SOFA/HDF5 reader with limits |
 | 1 | `pragma_audio_assets` | `Clip`, `StreamSource`, WAV / FLAC / Vorbis decoding, loading on the executor |
 | 1 | `pragma_audio_device` | `AudioDevice`, backends, the output thread, recovery, rate and period adaptation |
 | 2 | `pragma_audio_dsp` | audio buffers, bands, IIR, delays, windows, speaker layouts, models, HRTF, every effect |
-| 3 | `pragma_audio_acoustics` | acoustic scene, BVH, materials, simulators, probes, pathing, baking, serialization |
-| 3 | `pragma_audio_mixer` | `Mixer`, voices, the voice chain, buses, the reflection mix, limiter, governor |
-| 4 | `pragma_audio` | `AudioEngine`, its frame-graph tasks, the glue between acoustics and mixer, facade |
-| 5 | `pragma_audio_ecs` | the `pragma_ecs` bridge (M7) |
+| 3 | `pragma_audio_acoustics` | `AcousticRayTracer`, acoustic scene, BVH, materials, simulators, probes, pathing, baking, serialization, medium and atmosphere |
+| 3 | `pragma_audio_synth` | modal models and resonator banks, impact / friction / rolling / fracture / joint / bubble / wind excitations |
+| 4 | `pragma_audio_mixer` | `Mixer`, voices (clip, stream, synthesized), the propagation delay line, the voice chain, buses, the reflection mix, limiter, governor |
+| 5 | `pragma_audio` | `AudioEngine`, its frame-graph tasks, the glue between physics, acoustics, synthesis and mixer, facade |
+| 6 | `pragma_audio_physics` | the bridge to the pragma physics component (M8, #40) |
+| 6 | `pragma_audio_ecs` | the `pragma_ecs` bridge (M8) |
 
-The mixer and the acoustics do not know each other: the engine (layer 4) turns simulation
-results into voice parameters. A game that brings its own propagation (or none) uses the mixer
-without the acoustics crate.
+The mixer and the acoustics do not know each other: the engine (layer 5) turns simulation
+results and physics events into voices and voice parameters. A game that brings its own
+propagation (or none) uses the mixer without the acoustics crate; a game without physics feeds
+geometry and contact events through `AudioCommands` (#40).
 
 ## 3. Threads, domains and data flow
 
@@ -63,13 +71,15 @@ Three domains, each with one owner and one kind of time:
 ```
  GAME SIDE (frame graph tasks, Tick)        POOL (Background jobs)             OUTPUT THREAD (samples)
  ─────────────────────────────────────      ──────────────────────────         ─────────────────────────
+ physics.step → PhysicsFrame ──► audio.physics: contacts → synth voices,
+                   bodies → emitters, media, atmosphere, geometry version
  AudioCommands ──► audio.apply                                                 device period
                    validate, apply to                                            │
                    emitter / voice tables                                        ▼
                    poll async results ◄──── reflections + pathing job          Mixer::render(block)
                        │                    (snapshot in, IRs out,              ├ take newest ParamFrame
                        ▼                     JobExecutor → pool.scope)          ├ apply queued commands
-                   audio.direct                       ▲                         ├ voices: chain → buses
+                   audio.direct (rays: physics|BVH)   ▲                         ├ voices: chain → buses
                    occlusion/transmission             │ launch every            ├ reflection mix, decode
                    parallel_for over emitters         │ indirect_period         ├ master, limiter, guard
                        │                              │                         └ counters (atomics)
@@ -138,7 +148,7 @@ cmds.set_geometry(level_scene);                                                 
 audio.submit(cmds);
 
 // Once at startup: the tasks join the engine's frame graph.
-audio.register_tasks(&mut graph_builder);   // audio.apply → audio.direct → audio.publish
+audio.register_tasks(&mut graph_builder);   // audio.physics → audio.apply → audio.direct → audio.indirect → audio.publish
 // Each tick the graph runs them; afterwards:
 let report: &AudioReport = audio.report();  // degradations, counters, timings; never an error
 ```
@@ -148,8 +158,9 @@ Tasks registered in the engine's `FrameGraph` (resources declared, so ordering m
 
 | Task | Reads | Writes | Work |
 |---|---|---|---|
+| `audio.physics` | `PhysicsFrame` (after `physics.events`) | `AudioWorld` | validate events, cull contacts by energy, merge per pair, classify, start / update / release synthesized contact voices with sample-accurate times (#35); body states → emitters; media, atmosphere, geometry version (`docs/physics.md` §3–4) |
 | `audio.apply` | `AudioInbox` | `AudioWorld` | validate and apply commands; poll executor handles (clips, scene builds, bakes); collect background results; swap scenes at their fixed tick |
-| `audio.direct` | `AudioWorld` (scene, listener) | `DirectResults` | rank emitters by audibility, `parallel_for` the direct simulator over the top `max_simulated_emitters` |
+| `audio.direct` | `AudioWorld` (listener), the `AcousticRayTracer` (physics world or BVH) | `DirectResults` | rank emitters by audibility, `parallel_for` the direct simulator over the top `max_simulated_emitters` |
 | `audio.indirect` | `AudioWorld`, `DirectResults` | `IndirectState` | if no job is in flight and `indirect_period` has passed: snapshot, spawn the Background job |
 | `audio.publish` | `AudioWorld`, `DirectResults`, `IndirectState` | `MixerLink` | voice virtualization, parameters into a `ParamFrame`, commands into the queue, drain the graveyard, read counters, build `AudioReport` |
 
@@ -165,7 +176,10 @@ or stale ids, out-of-range settings are rejected *per command* and counted
 Mixer::render(&mut self, out: &mut OutputBlock)          one block = 256 frames @ 48 kHz (#20)
   1. take the newest ParamFrame (if any); apply queued commands up to this block's sample time
   2. for each real voice, in voice-id order:
-       source  : clip cursor / stream ring → mono or stereo block (fades on start, stop, seek)
+       source  : clip cursor / stream ring / synthesizer (modal banks excited by the contact)
+                 → mono or stereo block (fades on start, stop, seek)
+       delay   : propagation delay line, distance / c interpolated per sample → arrival time,
+                 Doppler (#36); c from the listener's medium and the atmosphere (#37, #38)
        chain   : direct effect (distance, air absorption, directivity, occlusion, transmission EQ)
                  → spatializer (binaural HRTF | panning | pass-through) per its ladder step
                  → path effect (if pathing) → sends (reverb, reflection mix)
@@ -182,6 +196,11 @@ own state (binaural crossfades between HRTF directions, convolution crossfades I
 `ParamFrame` arriving late or early never clicks.
 
 ### 5.2 Voices
+
+Sources: clips, streams, and synthesized physical sounds (contact, structural, fluid, wind,
+`pragma_audio_synth`, `docs/physics.md` §4). Synthesized voices have their own budget
+(`max_contact_voices`) and ladder steps (modes 32 → 16 → 8 → recorded layer only), and rank by
+the physical energy that reaches the listener, like every other voice.
 
 - **States**: `Pending` (waiting for its sample time or its stream's pre-roll) → `Playing` ↔
   `Virtual` → `Stopping` (fade) → released to the graveyard.
@@ -244,6 +263,11 @@ fx.tail(&mut output) -> TailState;                             // drains the tai
 
 ### 7.1 The acoustic scene
 
+Every propagation query goes through `AcousticRayTracer` (`docs/physics.md` §2.2): with physics,
+the physics world's colliders *are* the acoustic geometry — live in the tick, as an immutable
+snapshot for background jobs — and dynamic bodies occlude by their current pose. Without physics,
+the forked BVH below serves the same trait:
+
 - `GeometryDesc`: static meshes (triangles, material indices), instanced meshes (a sub-scene +
   transform, cheap to move: doors, vehicles), materials (3-band absorption, scattering, 3-band
   transmission; Steam Audio's presets available).
@@ -283,13 +307,19 @@ audio.indirect (tick T, every indirect_period):
   listener inside baked probes uses baked lookups (cheap) instead of real-time rays; pathing
   needs probes (generated at load or baked).
 
-### 7.4 Baking (M5)
+### 7.4 Medium and atmosphere (M6, DECISIONS #37, #38)
+
+Speed of sound and per-band air absorption (ISO 9613-1) from the atmosphere instead of Steam
+Audio's fixed 340 m/s and coefficients; media volumes from physics (water) set the listener's
+medium and the boundary losses of sources in another medium (`docs/physics.md` §4.5).
+
+### 7.5 Baking (M5)
 
 `AudioBaker` runs probe generation, reflection baking and path baking as Background jobs with
 progress and cancellation, writing Steam Audio's format. Intended for editors and build tools;
 in a game it is the same API on the executor.
 
-## 8. Assets (`pragma_audio_assets`, M3 clips and WAV, M6 streaming and codecs)
+## 8. Assets (`pragma_audio_assets`, M3 clips and WAV, M7 streaming and codecs)
 
 - **Clips**: `Clip = Arc<ClipData>` (planar `f32` at the mixing rate, 1 or 2 channels), decoded and
   resampled on the executor's blocking pool; the handle is usable at once — a voice on a clip
@@ -300,7 +330,7 @@ in a game it is the same API on the executor.
 - **Codecs** (#21): WAV, FLAC, Ogg Vorbis, all behind `AudioLimits` (duration, channels,
   sample rate) and fuzzed (#16).
 
-## 9. Devices (`pragma_audio_device`, M3 null and offline, M6 OS backends)
+## 9. Devices (`pragma_audio_device`, M3 null and offline, M7 OS backends)
 
 ```
  output thread "pragma-audio-out" (the one thread the component owns, #9)
@@ -340,6 +370,7 @@ in a game it is the same API on the executor.
 | Overload | quality ladder | `ladder_steps`, `budget_overruns` |
 | Device lost / changed / backend missing | null pacing, reopen with backoff | `device_events` |
 | Mixer panic | silence for that block, mixer rebuilt | `mixer_faults` |
+| Contact event flood, invalid physics data, missing snapshots, time jumps | culled by energy, rejected per event, BVH mirror, delay lines reset (`docs/physics.md` §5) | `culled_contacts`, `rejected_events` |
 | Panic hook with `panic = "abort"` | nothing can be caught: panic-freedom by construction (lints, fuzzing, property tests) is the guarantee | — |
 
 ## 11. Settings, reports, profiling, replay, debugging
@@ -350,9 +381,9 @@ in a game it is the same API on the executor.
   tick; others rebuild the mixer off the output thread and swap it with a crossfade.
 - **Reports**: `AudioReport` per tick (counters from §5.5 and §10, timings of the tasks, real /
   virtual voice counts, simulation stats); `MixerCounters` read from atomics.
-- **Profiling** (M3, M8): `tracing` spans and the `puffin` feature of pragma_core for the tasks
+- **Profiling** (M3, M9): `tracing` spans and the `puffin` feature of pragma_core for the tasks
   and jobs; the output thread records block timings into a fixed ring read by the game side.
-- **Replay** (M8): `AudioRecorder` writes commands, settings, recorded decisions and device events;
+- **Replay** (M9): `AudioRecorder` writes commands, settings, recorded decisions and device events;
   `AudioReplay` renders the session offline and checks per-block hashes.
 - **Debugging** (M5): `AudioDebug` returns plain data for the game's debug drawing: occlusion rays,
   paths and probes, reflection ray samples, voice states and ladder steps (replaces upstream's
@@ -366,7 +397,7 @@ in a game it is the same API on the executor.
 - Background jobs never overlap themselves; only one reflections job in flight (#26).
 - Parallel loops use fixed grains (determinism) sized by benchmark, not by worker count.
 - Targets, measured and fixed in M3/M5 on the ecosystem's reference machine and checked by the
-  bench gate in M8: 64 real HRTF voices + reflection mix within 30 % of a 256-frame block at
+  bench gate in M9: 64 real HRTF voices + reflection mix within 30 % of a 256-frame block at
   48 kHz on one core; direct simulation of 256 emitters within 1 ms on the pool; a reflections
   update of 8 sources (4096 rays × 16 bounces) within one `indirect_period` on half the pool.
 
@@ -377,15 +408,20 @@ in a game it is the same API on the executor.
 | Forked DSP and acoustics compute what Steam Audio computes | parity suite on the C++ goldens, per-slice tolerances (#7) | M1 |
 | The exchange kit is correct under all interleavings | `loom` models of the queues and the graveyard | M1 |
 | No allocation on the real-time path and per tick | counting global allocator in tests, armed inside `render` and the tasks | M3 |
-| No panics on any input | lints; property tests for the invariants removed asserts guarded; fuzz targets for every parser and for command streams | M2–M8 |
-| Faults degrade as §10 says | fault injection: failing / panicking jobs, slow pool, NaN-producing voices, full queues, device that disconnects every N periods, missing ALSA | M3, M6 |
-| Determinism | offline PCM hash on 1 and N workers; replay round-trip | M3, M8 |
-| Real-time behaviour under load | soak test: 10 min, 1 000 voices, moving emitters, scene swaps, device flaps; zero underruns at the target load, bounded latency | M8 |
-| Speed | `criterion` benches, bench gate on PRs (as pragma.core) | M8 |
-| API stability | `cargo semver-checks` | M8 |
+| No panics on any input | lints; property tests for the invariants removed asserts guarded; fuzz targets for every parser and for command streams | M2–M9 |
+| Faults degrade as §10 says | fault injection: failing / panicking jobs, slow pool, NaN-producing voices, full queues, device that disconnects every N periods, missing ALSA | M3, M7 |
+| Determinism | offline PCM hash on 1 and N workers; replay round-trip | M3, M9 |
+| Real-time behaviour under load | soak test: 10 min, 1 000 voices, moving emitters, scene swaps, device flaps; zero underruns at the target load, bounded latency | M9 |
+| Physical sound | analytic modal frequencies, energy scaling, onset timing ± 1 sample, Doppler within 0.5 %, contact storms (`docs/physics.md` §6) | M6 |
+| Physics contract | bridge contract tests: deterministic, allocation-free, thread-safe queries; snapshots valid while the world steps | M8 |
+| Speed | `criterion` benches, bench gate on PRs (as pragma.core) | M9 |
+| API stability | `cargo semver-checks` | M9 |
 
 ## 14. Growth paths
 
+- Wind and temperature gradients bending propagation (per-path delay and refraction).
+- Structure-borne sound: vibration travelling through connected bodies (from physics' joint
+  graph) to radiate from a body far from the contact.
 - More listeners (#28), per-view engines mixed by the game, then native support.
 - GPU convolution or ray tracing through `pragma_rhi` as an optional crate at layer 3.
 - Opus and MP3 decoding when pure-Rust decoders mature (#21).

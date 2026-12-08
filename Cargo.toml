@@ -21,6 +21,7 @@ pragma_audio_device = { path = "crates/pragma_audio_device", version = "=0.0.1" 
 # Without default features: users choose `sofa` (the facade does, by default).
 pragma_audio_dsp = { path = "crates/pragma_audio_dsp", version = "=0.0.1", default-features = false }
 pragma_audio_acoustics = { path = "crates/pragma_audio_acoustics", version = "=0.0.1" }
+pragma_audio_synth = { path = "crates/pragma_audio_synth", version = "=0.0.1" }
 pragma_audio_mixer = { path = "crates/pragma_audio_mixer", version = "=0.0.1" }
 pragma_audio = { path = "crates/pragma_audio", version = "=0.0.1" }
 # Test support only: golden data and tolerances for the parity suite (DECISIONS.md #7).

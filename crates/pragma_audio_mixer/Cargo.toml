@@ -12,9 +12,15 @@ categories.workspace = true
 # Unpublished until the API review (DECISIONS.md #4).
 publish = false
 
+[features]
+# Synthesized voices (contact, structural, fluid sounds) as a voice source. Off by default: the
+# facade turns it on with its `synth` feature.
+synth = ["dep:pragma_audio_synth"]
+
 [dependencies]
 pragma_audio_core = { workspace = true }
 pragma_audio_dsp = { workspace = true }
+pragma_audio_synth = { workspace = true, optional = true }
 
 [lints]
 workspace = true

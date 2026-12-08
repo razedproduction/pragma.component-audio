@@ -63,10 +63,10 @@ the clock), the per-module structure that mirrors upstream (it is what makes the
 | `sofa/src/speex.rs`, `sofa/src/resample.rs` | `pragma_audio_core::resample` | Also the output-rate converter of the device crate (#20) |
 | `sofa/src/*` (rest) | `pragma_audio_sofa` | F9, F10 |
 | `audio_buffer`, `bands`, `iir`, `delay`, `window`, `speaker_layout` | `pragma_audio_dsp` | |
-| `air_absorption`, `distance_attenuation`, `directivity`, `deviation`, `propagation_medium` | `pragma_audio_dsp::models` | F5 |
+| `air_absorption`, `distance_attenuation`, `directivity`, `deviation`, `propagation_medium` | `pragma_audio_dsp::models` | F5; the fixed speed of sound and air coefficients stay as defaults, the atmosphere and media of `docs/physics.md` §4.5 compute them (M6) |
 | `hrtf/*` | `pragma_audio_dsp::hrtf` | F6, F8 |
 | `effects/*` | `pragma_audio_dsp::effects` | F2, F6, F13, F14 |
-| `scene/*` (BVH, meshes, instanced meshes, `msvc_sort`) | `pragma_audio_acoustics::scene` | F7 (bounded depth) |
+| `scene/*` (BVH, meshes, instanced meshes, `msvc_sort`) | `pragma_audio_acoustics::scene` | F7 (bounded depth); the `RayTracer` trait becomes `AcousticRayTracer`, implemented by the BVH and by the physics bridge (`docs/physics.md` §2.2) |
 | `simulation/*` (direct, reflection, energy field, IR, reconstructor, estimators, baked reflection, manager, data) | `pragma_audio_acoustics::simulation` | F3, F4: `SimulationManager` is rebuilt around the emitter table |
 | `probes/*`, `pathing/*`, `baking/*` | `pragma_audio_acoustics::{probes, pathing, baking}` | F3 |
 | `serialization` | `pragma_audio_acoustics::serialization` | F9, F10 |

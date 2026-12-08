@@ -3,9 +3,13 @@
 //! **Status: M0, repository foundation.** Forked from steam-audio-rust in M4–M5
 //! (`docs/fork.md`, `docs/architecture.md` §7):
 //!
-//! - **Geometry**: static and instanced meshes with acoustic materials, the BVH ray tracer
-//!   (bounded depth, fixed traversal stacks), built off the frame and swapped in at a tick fixed
-//!   in advance.
+//! - **Geometry**: `AcousticRayTracer`, the trait every propagation query goes through, with
+//!   two implementations — the physics world's colliders through a bridge (`docs/physics.md`
+//!   §2.2, DECISIONS.md #33) and the forked BVH (bounded depth, fixed traversal stacks) over
+//!   static and instanced meshes handed in by the game, built off the frame and swapped in at a
+//!   tick fixed in advance.
+//! - **The medium**: speed of sound and ISO 9613-1 air absorption from the atmosphere, media
+//!   volumes such as water (DECISIONS.md #37, #38).
 //! - **Direct simulation**: occlusion (raycast and volumetric) and transmission, every tick, for
 //!   the audible emitters, as a `parallel_for` on the engine's pool.
 //! - **Reflections and pathing**: the reflection simulator, energy fields, impulse responses,

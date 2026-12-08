@@ -1,6 +1,6 @@
 //! Audio output devices for the pragma audio component.
 //!
-//! **Status: M0, repository foundation.** Planned (roadmap M2 null and offline devices, M6
+//! **Status: M0, repository foundation.** Planned (roadmap M3 null and offline devices, M7
 //! operating-system backends; `docs/architecture.md` §9):
 //!
 //! - **The `AudioDevice` trait**: opens an output stream and calls the mixer's pull function
@@ -13,7 +13,7 @@
 //!   falling back to the null device (DECISIONS.md #15, #17).
 //!
 //! The real-time output thread is the one thread the component owns (DECISIONS.md #9). This is
-//! the only crate where `unsafe` will be allowed, for the operating-system interfaces, from M6
+//! the only crate where `unsafe` will be allowed, for the operating-system interfaces, from M7
 //! (DECISIONS.md #18); until then it is forbidden here as everywhere.
 //!
 //! ```

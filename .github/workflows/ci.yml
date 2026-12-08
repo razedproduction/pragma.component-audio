@@ -13,7 +13,7 @@ env:
 # M0: the checks every pragma repository runs on every PR. The parity suite against the Steam
 # Audio goldens joins with the first forked slice (M1), fuzzing of the parsers with M2, the
 # real-time allocation and fault-injection tests with M3, the PCM determinism suite, semver-checks
-# and the bench gate with M8 (docs/roadmap.md).
+# and the bench gate with M9 (docs/roadmap.md).
 jobs:
   check:
     name: ${{ matrix.os }}
