@@ -1,0 +1,19 @@
+[package]
+name = "pragma_audio_device"
+description = "Audio output devices for the pragma audio component: WASAPI, ALSA, the null and offline devices"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "Apache-2.0"
+authors.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+# Unpublished until the API review (DECISIONS.md #4).
+publish = false
+
+[dependencies]
+pragma_audio_core = { workspace = true }
+
+[lints]
+workspace = true

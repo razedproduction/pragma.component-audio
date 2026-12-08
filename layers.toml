@@ -1,0 +1,31 @@
+# Workspace layers. A crate may depend only on crates of a strictly lower layer.
+# Exceptions go into [allow], each with an entry in DECISIONS.md.
+# Checked by: python tools/audit_workspace.py .
+#
+# pragma.core (`pragma_core` from crates.io) sits below every layer here (DECISIONS.md #2).
+
+# Crates where unsafe is allowed. Empty until M6, when pragma_audio_device joins for the
+# operating-system audio interfaces (DECISIONS.md #18).
+unsafe_allowed = []
+
+[crates]
+pragma_audio_core      = 0   # math, FFT, SH, ids, commands, settings, errors, RT exchange kit, JobExecutor
+pragma_audio_parity    = 0   # test support: golden data, tolerances (dev dependency only)
+pragma_audio_sofa      = 1   # SOFA (AES69) reader, hardened against hostile files
+pragma_audio_assets    = 1   # clips, streaming, codecs
+pragma_audio_device    = 1   # output devices: WASAPI, ALSA, null, offline
+pragma_audio_dsp       = 2   # buffers, filters, models, HRTF, effects
+pragma_audio_acoustics = 3   # geometry, BVH, direct / reflection / path simulation, probes, baking
+pragma_audio_mixer     = 3   # voices, per-voice chain, buses, quality ladder
+pragma_audio           = 4   # AudioEngine (frame-graph tasks) + facade
+# pragma_audio_ecs     = 5   # the optional pragma_ecs bridge (roadmap M7, DECISIONS.md #23)
+
+[allow]
+
+# The `unsafe` budget: the exact number of occurrences of the keyword in a file's code and the
+# decisions that allowed them. Growth only with a new entry in DECISIONS.md.
+[unsafe_budget]
+
+# Deliberately accepted exceptions to the "no C/C++" rule.
+[purity.accepted]
+generator = "via pragma_core -> pragma_sync -> loom, only under cfg(loom) (pragma.core DECISIONS #7, #12); never reaches users' binaries"

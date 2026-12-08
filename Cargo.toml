@@ -1,0 +1,75 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2024"
+rust-version = "1.88"
+license = "Apache-2.0"
+authors = ["razed <razed.production@yandex.ru>"]
+repository = "https://github.com/razedproduction/pragma.component-audio"
+keywords = ["gamedev", "audio", "spatial-audio", "hrtf", "pragma"]
+categories = ["game-development", "multimedia::audio"]
+
+[workspace.dependencies]
+# Internal crates: exact versions (lockstep), as in pragma.core (DECISIONS.md #4).
+pragma_audio_core = { path = "crates/pragma_audio_core", version = "=0.0.1" }
+pragma_audio_sofa = { path = "crates/pragma_audio_sofa", version = "=0.0.1" }
+pragma_audio_assets = { path = "crates/pragma_audio_assets", version = "=0.0.1" }
+pragma_audio_device = { path = "crates/pragma_audio_device", version = "=0.0.1" }
+# Without default features: users choose `sofa` (the facade does, by default).
+pragma_audio_dsp = { path = "crates/pragma_audio_dsp", version = "=0.0.1", default-features = false }
+pragma_audio_acoustics = { path = "crates/pragma_audio_acoustics", version = "=0.0.1" }
+pragma_audio_mixer = { path = "crates/pragma_audio_mixer", version = "=0.0.1" }
+pragma_audio = { path = "crates/pragma_audio", version = "=0.0.1" }
+# Test support only: golden data and tolerances for the parity suite (DECISIONS.md #7).
+pragma_audio_parity = { path = "crates/pragma_audio_parity", version = "=0.0.1" }
+
+# The scheduler every pragma component runs on (DECISIONS.md #2).
+pragma_core = "1.1.0"
+
+# Steam Audio is not a dependency: its pure-Rust port, steam-audio-rust, is forked into this
+# workspace and reworked to the ecosystem's rules (DECISIONS.md #5, docs/fork.md).
+
+# External - pure Rust only (deny.toml).
+thiserror = "2.0.21"
+# Inherited from steam-audio-rust with the fork (DECISIONS.md #8); they join the tree with the
+# slices that use them (docs/fork.md): FFT (M1), SOFA decompression (M2).
+# realfft = "3.5"
+# rustfft = "6.4"
+# num-complex = { version = "0.4", default-features = false, features = ["std"] }
+# miniz_oxide = "0.8"
+
+[workspace.lints.rust]
+missing_docs = "warn"
+missing_debug_implementations = "warn"
+unsafe_op_in_unsafe_fn = "deny"
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(loom)"] }
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+indexing_slicing = "deny"
+todo = "deny"
+unimplemented = "deny"
+unreachable = "warn"
+dbg_macro = "deny"
+undocumented_unsafe_blocks = "deny"
+arithmetic_side_effects = "warn"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+
+[profile.bench]
+debug = true
+
+# DSP in debug builds is ~30x slower than in release; the parity suite renders seconds of audio
+# through FFT convolution. Overflow checks and debug assertions stay on (opt-level only).
+[profile.dev.package.pragma_audio_dsp]
+opt-level = 3
+
+[profile.dev.package.pragma_audio_acoustics]
+opt-level = 3

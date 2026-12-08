@@ -1,0 +1,393 @@
+# Architecture
+
+Status: **design** (M0). Nothing below is implemented yet except the crate layout and
+`AudioError`; each section names the milestone that implements it (`docs/roadmap.md`). The
+reasons are in `DECISIONS.md`; the plan for the forked Steam Audio code is in `docs/fork.md`.
+API sketches are illustrative: names and signatures are settled in the milestone that implements
+them and recorded there.
+
+The goals, in order of priority when they conflict:
+
+1. **Fault tolerance.** A missing sound, a hostile file, a failing simulation, an overloaded CPU,
+   an unplugged headset degrade the sound; they never panic, abort, hang or silence the game.
+   The output never carries a NaN, an infinity or a full-scale click.
+2. **Real time.** The output thread never allocates, locks or waits (DECISIONS #12); work per
+   block is bounded and degrades before it overruns (#19).
+3. **Speed.** Steady-state ticks and blocks allocate nothing; simulation runs in parallel on the
+   engine's pool; cost scales with what is audible, not with what exists (virtual voices,
+   audibility-ranked simulation).
+4. **Fidelity.** The acoustics and DSP compute what Steam Audio computes, proven by its C++
+   goldens (#7).
+5. **The ecosystem's rules.** Pure Rust, no `unsafe` outside the device crate, no panics, typed
+   errors, layered crates, determinism, every property checked in CI.
+
+## 1. Place in the stack
+
+```
+engine / game              game loop, transforms, gameplay sounds, level geometry, asset files
+pragma_audio_ecs           optional bridge: ECS components → AudioCommands                 (M7)
+pragma_audio               AudioEngine (frame-graph tasks) + facade                       <- this repository
+  ├─ pragma_audio_mixer    voices, per-voice chain, buses, limiter, quality ladder
+  ├─ pragma_audio_acoustics geometry, BVH, direct / reflection / path simulation, probes, baking
+  ├─ pragma_audio_dsp      buffers, filters, models, HRTF, effects                     (forked)
+  ├─ pragma_audio_sofa     SOFA reader                                                 (forked)
+  ├─ pragma_audio_assets   clips, streaming, codecs
+  ├─ pragma_audio_device   WASAPI, ALSA, null, offline; the output thread
+  └─ pragma_audio_core     math, FFT, SH (forked); ids, commands, RT exchange kit, JobExecutor
+pragma_core (1.x)          thread pool, frame graph, async tasks
+```
+
+## 2. Crates and layers
+
+| Layer | Crate | Contents |
+|---|---|---|
+| 0 | `pragma_audio_core` | forked math (vectors, quaternions, coordinate spaces, FFT, array math, SH, sampling, RNGs), the Speex resampler, `AudioError`, ids, `AudioCommands`, `AudioSettings`, `AudioLimits`, the sample clock, reports, the real-time exchange kit (`rt`), `JobExecutor` |
+| 0 | `pragma_audio_parity` | golden data and tolerances; dev dependency only |
+| 1 | `pragma_audio_sofa` | SOFA/HDF5 reader with limits |
+| 1 | `pragma_audio_assets` | `Clip`, `StreamSource`, WAV / FLAC / Vorbis decoding, loading on the executor |
+| 1 | `pragma_audio_device` | `AudioDevice`, backends, the output thread, recovery, rate and period adaptation |
+| 2 | `pragma_audio_dsp` | audio buffers, bands, IIR, delays, windows, speaker layouts, models, HRTF, every effect |
+| 3 | `pragma_audio_acoustics` | acoustic scene, BVH, materials, simulators, probes, pathing, baking, serialization |
+| 3 | `pragma_audio_mixer` | `Mixer`, voices, the voice chain, buses, the reflection mix, limiter, governor |
+| 4 | `pragma_audio` | `AudioEngine`, its frame-graph tasks, the glue between acoustics and mixer, facade |
+| 5 | `pragma_audio_ecs` | the `pragma_ecs` bridge (M7) |
+
+The mixer and the acoustics do not know each other: the engine (layer 4) turns simulation
+results into voice parameters. A game that brings its own propagation (or none) uses the mixer
+without the acoustics crate.
+
+## 3. Threads, domains and data flow
+
+Three domains, each with one owner and one kind of time:
+
+```
+ GAME SIDE (frame graph tasks, Tick)        POOL (Background jobs)             OUTPUT THREAD (samples)
+ ─────────────────────────────────────      ──────────────────────────         ─────────────────────────
+ AudioCommands ──► audio.apply                                                 device period
+                   validate, apply to                                            │
+                   emitter / voice tables                                        ▼
+                   poll async results ◄──── reflections + pathing job          Mixer::render(block)
+                       │                    (snapshot in, IRs out,              ├ take newest ParamFrame
+                       ▼                     JobExecutor → pool.scope)          ├ apply queued commands
+                   audio.direct                       ▲                         ├ voices: chain → buses
+                   occlusion/transmission             │ launch every            ├ reflection mix, decode
+                   parallel_for over emitters         │ indirect_period         ├ master, limiter, guard
+                       │                              │                         └ counters (atomics)
+                       ▼                              │                              │
+                   audio.publish ─────────────────────┘                              │
+                   voice params → ParamFrame ═══ rt queues (no locks, no alloc) ═══►│
+                   commands → mixer queue    ═══════════════════════════════════════►│
+                   drop graveyard, read counters ◄═══════════════════════════════════│
+                   AudioReport                                                   asset decode,
+                                                                                 streaming:
+                                                                                 Executor (blocking)
+```
+
+- **Game side.** `AudioEngine` is driven by the engine's frame graph (§4): `&mut self`, one
+  owner, `Send`. It holds the authoritative state: emitters, voices, buses, the acoustic scene,
+  settings. Everything the mixer has is a replica of it, so the mixer can be rebuilt from it at
+  any time (after a fault, a device rate change, a settings change).
+- **Pool.** Direct simulation runs inside the `audio.direct` task as `parallel_for` (Frame
+  priority, part of the tick). Reflections and pathing run as one Background job at a time on a
+  snapshot of their inputs (#26); asset decoding, scene building and baking run on the
+  `Executor`. Every parallel loop of the forked code goes through `JobExecutor` (#9).
+- **Output thread.** Owned by `pragma_audio_device` (#9), or by the game's own device layer
+  through the pull API, or by the offline device in tests. It runs `Mixer::render` and nothing
+  else. Real-time contract: DECISIONS #12.
+
+### 3.1 The real-time exchange kit (`pragma_audio_core::rt`, M1)
+
+Everything that crosses into the output thread, and back:
+
+| Channel | Direction | Carries | Mechanism |
+|---|---|---|---|
+| `CommandQueue` | game → mixer | start / stop / seek voice, bus changes, effect hand-overs, prebuilt voice states | `ArrayQueue<MixerCommand>` (bounded; the game side keeps an overflow list and retries next tick, never blocks, never drops) |
+| `ParamExchange` | game → mixer | a `ParamFrame`: per-real-voice spatial parameters (direction, distance, gains, EQ bands, occlusion, transmission, path SH, sends) | two `ArrayQueue<Box<ParamFrame>>` (full / free), 3 frames preallocated; the mixer takes the newest, returns older ones; a frame is written in place, never allocated |
+| `IrExchange` | pool → mixer | partitioned impulse responses, reverb parameters | preallocated IR buffers of `max_ir_len` from a pool of `2 × max_reflection_sources + 2`; swapped with a one-block crossfade (#27) |
+| `Graveyard` | mixer → game | anything the mixer releases: finished voice states, replaced effects, old IRs, `Arc` clones of clips and HRTFs | `ArrayQueue<Garbage>`; dropped by `audio.publish`. The game side keeps one clone of every `Arc` it hands over until it comes back, so the output thread never drops a last reference |
+| `MixerCounters` | mixer → game | block index, load, underruns, budget overruns, ladder steps, voice resets, quarantines, peak and RMS levels | `AtomicU64`/`AtomicU32` fields; read once per tick |
+
+No `Mutex`, no `RwLock`, no channel that allocates. Verified with `loom` (M1) and the counting
+allocator (M3).
+
+### 3.2 Determinism contract (M3, DECISIONS #22)
+
+- **Inputs**: commands with their apply tick (and optional sample time), `AudioSettings` and the
+  tick they took effect, clip data, scene geometry, the seed.
+- **Measured decisions are recorded**: governor steps, background results' arrival ticks,
+  device events (reopen, rate change), stream underflows. Live they come from measurements; in a
+  replay they come from the record.
+- **Parallelism never changes results**: fixed grains, ordered merges, per-job RNG streams
+  derived from the seed and the job index (never the worker index), mixing in voice-id order.
+- **Checked**: the same session rendered offline on 1 and N workers gives the same PCM hash;
+  `deterministic = true` waits for late background results at their fixed tick (pragma.core #26).
+
+## 4. The game-side API (`pragma_audio`, M3)
+
+```rust
+// Sketch.
+let mut audio = AudioEngine::new(&pool, &exec, AudioSettings::default())?;     // validates, preallocates
+let device = audio.open_output(OutputConfig::default());                         // never fails: falls back to null
+
+// Anywhere, any thread: plain data, ids reserved at once.
+let mut cmds = AudioCommands::new();
+let door = cmds.spawn_emitter(EmitterDesc { transform, directivity: Directivity::Omni, flags: SimFlags::ALL });
+let creak = cmds.play(PlayDesc::on_emitter(door, clip).bus(sfx).priority(Priority::High));
+cmds.set_listener(listener_transform);
+cmds.set_geometry(level_scene);                                                  // built on the executor
+audio.submit(cmds);
+
+// Once at startup: the tasks join the engine's frame graph.
+audio.register_tasks(&mut graph_builder);   // audio.apply → audio.direct → audio.publish
+// Each tick the graph runs them; afterwards:
+let report: &AudioReport = audio.report();  // degradations, counters, timings; never an error
+```
+
+Tasks registered in the engine's `FrameGraph` (resources declared, so ordering mistakes fail at
+`build()`):
+
+| Task | Reads | Writes | Work |
+|---|---|---|---|
+| `audio.apply` | `AudioInbox` | `AudioWorld` | validate and apply commands; poll executor handles (clips, scene builds, bakes); collect background results; swap scenes at their fixed tick |
+| `audio.direct` | `AudioWorld` (scene, listener) | `DirectResults` | rank emitters by audibility, `parallel_for` the direct simulator over the top `max_simulated_emitters` |
+| `audio.indirect` | `AudioWorld`, `DirectResults` | `IndirectState` | if no job is in flight and `indirect_period` has passed: snapshot, spawn the Background job |
+| `audio.publish` | `AudioWorld`, `DirectResults`, `IndirectState` | `MixerLink` | voice virtualization, parameters into a `ParamFrame`, commands into the queue, drain the graveyard, read counters, build `AudioReport` |
+
+Validation at the door (`audio.apply`, #11): non-finite transforms, gains and directions, unknown
+or stale ids, out-of-range settings are rejected *per command* and counted
+(`AudioReport::rejected_commands` with the first reason) — never applied, never fatal.
+
+## 5. The mixer (`pragma_audio_mixer`, M3)
+
+### 5.1 The block
+
+```
+Mixer::render(&mut self, out: &mut OutputBlock)          one block = 256 frames @ 48 kHz (#20)
+  1. take the newest ParamFrame (if any); apply queued commands up to this block's sample time
+  2. for each real voice, in voice-id order:
+       source  : clip cursor / stream ring → mono or stereo block (fades on start, stop, seek)
+       chain   : direct effect (distance, air absorption, directivity, occlusion, transmission EQ)
+                 → spatializer (binaural HRTF | panning | pass-through) per its ladder step
+                 → path effect (if pathing) → sends (reverb, reflection mix)
+       guard   : finite and bounded? else reset the voice (§5.5)
+       → its bus
+  3. reflection mix: overlap-save convolution mixer over the Ambisonic sends → one decode (#27)
+  4. buses in topological order: gain, EQ, ducking, returns → master
+  5. master: true-peak limiter, final guard (NaN → 0, clamp ±1), write to `out`
+  6. governor: block time vs period → ladder step (#19); counters
+```
+
+Parameters change smoothly: gains ramp across the block, Steam Audio's effects interpolate their
+own state (binaural crossfades between HRTF directions, convolution crossfades IRs), so a
+`ParamFrame` arriving late or early never clicks.
+
+### 5.2 Voices
+
+- **States**: `Pending` (waiting for its sample time or its stream's pre-roll) → `Playing` ↔
+  `Virtual` → `Stopping` (fade) → released to the graveyard.
+- **Real or virtual** is decided on the game side each tick (#25): audibility = estimated
+  loudness after distance and occlusion × priority weight; the top `max_real_voices` are real.
+  A voice going real starts its chain from a prepared state (created by the game side, handed
+  over through the command queue) and fades in; one going virtual fades out and keeps its cursor.
+- **Voice slots** are preallocated at `max_real_voices` with their effects for the maximum
+  configuration (HRTF + direct + path + sends), so a voice becoming real allocates nothing.
+- **Stealing**: when every slot is taken by a more audible voice, a new voice starts virtual; a
+  `Priority::Critical` voice (dialogue, UI) is never virtualized.
+
+### 5.3 Buses
+
+A fixed DAG declared at creation (`BusGraph`, validated like a frame graph: no cycles, one
+master), default `master ← {sfx, music, dialogue, ui, ambience}`. Per bus: gain (ramped), mute,
+3-band EQ, a ducking side-chain from another bus (e.g. dialogue ducks music), reverb send level,
+and whether it is spatial. Changing the graph's shape is a settings change (§11): a new mixer is
+built off the output thread and swapped in with a crossfade.
+
+### 5.4 Output layouts
+
+Headphones (binaural HRTF, default), stereo speakers (panning), quad, 5.1, 7.1 (panning; Ambisonic
+decoding for the reflection mix). The layout follows the device (§9) unless the game forces one.
+HRTFs: built-in CIPIC 124, a Steam Audio `.hrtf`, or a SOFA file; switching loads off the frame
+and swaps all voices' binaural effects at one block with a crossfade.
+
+### 5.5 Faults inside the mixer
+
+| Fault | Detection | Reaction |
+|---|---|---|
+| A voice outputs NaN / Inf, or more than +24 dBFS | per-voice guard after the chain | reset its effect states, fade it in again; `voice_resets` += 1; 3 resets within 1 s → quarantine (stop, graveyard, `quarantined_voices` += 1) |
+| A panic inside a voice's chain (should be impossible, #15) | `catch_unwind` around the chain (`panic = "unwind"` builds) | the voice is quarantined; its state goes to the graveyard; the block continues |
+| A panic outside the voice loop | `catch_unwind` around `render` in the device crate | the block is silence; `mixer_faults` += 1; the game side rebuilds the mixer from its authoritative state and swaps it in |
+| Overload | governor (#19) | ladder steps down, least audible first |
+| A stream block is not ready | the stream ring is empty | that voice plays silence with a short fade, `stream_underflows` += 1; others are unaffected |
+| The command or param queue is full | `push` fails on the game side | kept in the game side's overflow list for the next tick; `queue_backpressure` reported |
+| Denormals | — | filter and reverb states flushed below 1e-15 once per block (#12) |
+
+## 6. DSP (`pragma_audio_dsp`, M2, forked)
+
+The forked effects, reworked (`docs/fork.md` S6–S13). Contract of every effect:
+
+```rust
+// Sketch.
+let fx = BinauralEffect::try_new(&audio_settings, &hrtf)?;   // validates sizes, rates; allocates everything
+fx.process(&params, &input, &mut output);                     // infallible, no allocation, no locks
+fx.reset();                                                    // clears state (fade-in afterwards)
+fx.tail(&mut output) -> TailState;                             // drains the tail when the source stops
+```
+
+- `AudioSettings { sampling_rate, frame_size }` and channel counts are checked in `try_new`;
+  buffers are typed by their shape (`MonoBlock`, `StereoBlock`, `AmbisonicBlock<ORDER>`) so a
+  mismatched call does not compile instead of panicking.
+- `HrtfDatabase` is immutable and shared (`Arc`) by every voice; per-voice lookup and
+  interpolation scratch lives in the effect (`docs/fork.md` F6).
+- Models are enums with sampled curves (#13).
+
+## 7. Acoustics (`pragma_audio_acoustics`, M4–M5, forked)
+
+### 7.1 The acoustic scene
+
+- `GeometryDesc`: static meshes (triangles, material indices), instanced meshes (a sub-scene +
+  transform, cheap to move: doors, vehicles), materials (3-band absorption, scattering, 3-band
+  transmission; Steam Audio's presets available).
+- Built by `AudioEngine::set_geometry` on the executor (BVH build is input-sized and bounded by
+  `AudioLimits`, #31), swapped in at a tick fixed in advance; until then the old scene stays.
+  Instanced mesh transforms are per-tick commands (no rebuild).
+- Scenes can be serialized and loaded in Steam Audio's FlatBuffers format (hardened, #16).
+
+### 7.2 Direct simulation (every tick, M4)
+
+For each of the top `max_simulated_emitters` emitters, in `parallel_for` with a fixed grain:
+distance attenuation, air absorption, directivity, occlusion (raycast or volumetric with
+`occlusion_samples` rays), transmission through the occluding surfaces' materials. Results:
+`DirectResults` rows, used by `audio.publish`. Emitters outside the budget keep their previous
+result with distance-only updates.
+
+### 7.3 Reflections and pathing (background, M5)
+
+```
+audio.indirect (tick T, every indirect_period):
+  snapshot = { listener, top-N emitters, scene Arc, settings }     no locks: the scene is immutable
+  spawn Background job:
+     reflection simulator: rays × bounces, JobExecutor → pool.scope, per-job RNG from (seed, T, job)
+     energy fields → reconstructor → IRs (convolution / hybrid) or reverb estimate (parametric)
+     pathing: probe neighbourhoods, path simulator → SH coefficients + EQ per emitter
+     partition IRs into the preallocated IR buffers
+  → AsyncHandle polled by audio.apply at T+1, T+2, …; applied at once (live) or at
+    T + indirect_latency_ticks (deterministic)
+```
+
+- **Budget**: rays (4096), bounces (16), IR duration (1 s), Ambisonic order (1), sources with
+  their own IR (`max_reflection_sources`, 8), pathing sources (16); all settings, all bounded.
+- **Failure**: a job that panics or exceeds `indirect_timeout` (cancelled through the
+  `JobExecutor` flag) keeps the last good result; three failures in a row disable reflections
+  for 10 s, then retry (quarantine, reported).
+- **Baked data**: probe batches with baked reflections and paths are loaded as assets; a
+  listener inside baked probes uses baked lookups (cheap) instead of real-time rays; pathing
+  needs probes (generated at load or baked).
+
+### 7.4 Baking (M5)
+
+`AudioBaker` runs probe generation, reflection baking and path baking as Background jobs with
+progress and cancellation, writing Steam Audio's format. Intended for editors and build tools;
+in a game it is the same API on the executor.
+
+## 8. Assets (`pragma_audio_assets`, M3 clips and WAV, M6 streaming and codecs)
+
+- **Clips**: `Clip = Arc<ClipData>` (planar `f32` at the mixing rate, 1 or 2 channels), decoded and
+  resampled on the executor's blocking pool; the handle is usable at once — a voice on a clip
+  that is still loading waits (`Pending`) up to `max_load_wait`, then starts late or is dropped
+  as the `PlayDesc` says. A failed load plays silence and is reported (`missing_clips`).
+- **Streams**: for long sounds; a background job decodes ahead into a ring of preallocated
+  blocks (2 s default); seek is a command; pre-roll before `Pending → Playing`.
+- **Codecs** (#21): WAV, FLAC, Ogg Vorbis, all behind `AudioLimits` (duration, channels,
+  sample rate) and fuzzed (#16).
+
+## 9. Devices (`pragma_audio_device`, M3 null and offline, M6 OS backends)
+
+```
+ output thread "pragma-audio-out" (the one thread the component owns, #9)
+   loop {
+     backend.wait_for_space()?            WASAPI event / ALSA avail / null timer / offline: never
+     while fifo has < period: fifo.push(mixer.render())    period ≠ block: FIFO of blocks (#20)
+     resample if device rate ≠ mixing rate (Speex, quality 4)
+     backend.write(period)?
+   }
+   on Err(e): switch to null pacing at once, report, reopen with backoff 50 ms → 2 s (#17)
+```
+
+- **Recovery**: device lost / unplugged / default device changed / format changed → reopen on
+  the new default; the mixer keeps running on null pacing meanwhile, so voices keep their time.
+  A new device rate only changes the output resampler; a new channel layout tells the game side
+  to rebuild the mixer for it (crossfaded swap).
+- **Latency**: WASAPI shared event mode at the engine's period (typically 10 ms); ALSA with 2–3
+  periods of 256–512 frames. `OutputConfig::latency` chooses between low latency and safety.
+- **Pull API**: a game with its own device layer calls `MixerHandle::render(&mut [f32])` from its
+  callback; the same contract applies (no allocation, bounded time).
+- **Offline device**: renders N blocks as fast as possible into a buffer or a WAV file; used by
+  tests, replays and golden PCM hashes.
+
+## 10. Failure model (DECISIONS #15)
+
+| Failure | Reaction | Reported as |
+|---|---|---|
+| Invalid settings at creation | `Err(AudioError::InvalidConfig)` | error |
+| Out of memory / limit at creation, load or build | `Err(OutOfMemory / LimitExceeded)` for explicit calls; the old scene / silence for background ones | error / degradation |
+| Invalid command (NaN, stale id, out of range) | the command is skipped | `rejected_commands` |
+| Clip or stream fails to load or decode | silence for its voices | `missing_clips`, first error kept |
+| Hostile file (SOFA, `.hrtf`, baked data, audio) | load fails with a typed error; nothing else changes | error of the load |
+| Scene build fails | the previous scene stays | degradation |
+| Direct simulation task fails (job panic) | previous results kept for that tick | degradation |
+| Background reflection / pathing job fails or times out | last good results kept; quarantine after 3 | degradation |
+| Voice output non-finite / runaway | reset, then quarantine | `voice_resets`, `quarantined_voices` |
+| Overload | quality ladder | `ladder_steps`, `budget_overruns` |
+| Device lost / changed / backend missing | null pacing, reopen with backoff | `device_events` |
+| Mixer panic | silence for that block, mixer rebuilt | `mixer_faults` |
+| Panic hook with `panic = "abort"` | nothing can be caught: panic-freedom by construction (lints, fuzzing, property tests) is the guarantee | — |
+
+## 11. Settings, reports, profiling, replay, debugging
+
+- **Settings** (M3): `AudioSettings` (mixing rate, block size, voices, emitters, layout, HRTF,
+  simulation budgets and rates, quality preset `Low/Medium/High/Ultra`, seed, determinism) and
+  `AudioLimits`. Changing them at run time: values that fit the preallocated shapes apply at a
+  tick; others rebuild the mixer off the output thread and swap it with a crossfade.
+- **Reports**: `AudioReport` per tick (counters from §5.5 and §10, timings of the tasks, real /
+  virtual voice counts, simulation stats); `MixerCounters` read from atomics.
+- **Profiling** (M3, M8): `tracing` spans and the `puffin` feature of pragma_core for the tasks
+  and jobs; the output thread records block timings into a fixed ring read by the game side.
+- **Replay** (M8): `AudioRecorder` writes commands, settings, recorded decisions and device events;
+  `AudioReplay` renders the session offline and checks per-block hashes.
+- **Debugging** (M5): `AudioDebug` returns plain data for the game's debug drawing: occlusion rays,
+  paths and probes, reflection ray samples, voice states and ladder steps (replaces upstream's
+  visualization callback, `docs/fork.md` F5).
+
+## 12. Performance rules
+
+- Nothing allocates per steady-state tick or block; tests fail on it (counting allocator, M3).
+- Cost follows audibility: virtual voices cost a cursor update; simulation budgets cap rays.
+- Effects are created at voice-slot allocation, never on the output thread.
+- Background jobs never overlap themselves; only one reflections job in flight (#26).
+- Parallel loops use fixed grains (determinism) sized by benchmark, not by worker count.
+- Targets, measured and fixed in M3/M5 on the ecosystem's reference machine and checked by the
+  bench gate in M8: 64 real HRTF voices + reflection mix within 30 % of a 256-frame block at
+  48 kHz on one core; direct simulation of 256 emitters within 1 ms on the pool; a reflections
+  update of 8 sources (4096 rays × 16 bounces) within one `indirect_period` on half the pool.
+
+## 13. Verification
+
+| What | How | From |
+|---|---|---|
+| Forked DSP and acoustics compute what Steam Audio computes | parity suite on the C++ goldens, per-slice tolerances (#7) | M1 |
+| The exchange kit is correct under all interleavings | `loom` models of the queues and the graveyard | M1 |
+| No allocation on the real-time path and per tick | counting global allocator in tests, armed inside `render` and the tasks | M3 |
+| No panics on any input | lints; property tests for the invariants removed asserts guarded; fuzz targets for every parser and for command streams | M2–M8 |
+| Faults degrade as §10 says | fault injection: failing / panicking jobs, slow pool, NaN-producing voices, full queues, device that disconnects every N periods, missing ALSA | M3, M6 |
+| Determinism | offline PCM hash on 1 and N workers; replay round-trip | M3, M8 |
+| Real-time behaviour under load | soak test: 10 min, 1 000 voices, moving emitters, scene swaps, device flaps; zero underruns at the target load, bounded latency | M8 |
+| Speed | `criterion` benches, bench gate on PRs (as pragma.core) | M8 |
+| API stability | `cargo semver-checks` | M8 |
+
+## 14. Growth paths
+
+- More listeners (#28), per-view engines mixed by the game, then native support.
+- GPU convolution or ray tracing through `pragma_rhi` as an optional crate at layer 3.
+- Opus and MP3 decoding when pure-Rust decoders mature (#21).
+- An event/parameter layer (FMOD/Wwise-like) as a separate component on top of `AudioCommands`.
+- Hand-written SIMD paths after profiling (#32).

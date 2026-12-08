@@ -1,0 +1,27 @@
+pragma.component-audio
+Copyright 2026 razed.production
+
+This product contains a reworked fork of steam-audio-rust
+(https://github.com/razedproduction/steam-audio-rust, commit 6677ffbc1d05253d544debfa517252df8a0ac375),
+Copyright 2026 razed.production, licensed under the Apache License, Version 2.0.
+
+steam-audio-rust is a Rust reimplementation of Steam Audio. Steam Audio is
+Copyright (C) Valve Corporation and is licensed under the Apache License,
+Version 2.0: https://github.com/ValveSoftware/steam-audio
+
+The SOFA reader (crates/pragma_audio_sofa) is a port of the parts of libmysofa
+that Steam Audio uses. libmysofa is Copyright (c) 2016-2017 Symonics GmbH,
+Christian Hoene, and is licensed under the BSD 3-Clause License; its Speex
+resampler is Copyright (C) 2007-2008 Jean-Marc Valin, (C) 2008 Thorvald Natvig,
+under the same license. The license text travels with that crate
+(crates/pragma_audio_sofa/LICENSE-libmysofa) from the slice that forks it.
+
+The spherical-harmonics rotation code is a port of the Google Spherical
+Harmonics Library (Copyright 2015 Google Inc., Apache License, Version 2.0),
+as used by Steam Audio.
+
+The built-in HRTF is derived from the CIPIC HRTF Database (subject 124),
+Copyright (c) 2001 The Regents of the University of California. All Rights
+Reserved. Used under the CIPIC terms of use, as shipped with Steam Audio.
+
+This project is not affiliated with or endorsed by Valve Corporation.
