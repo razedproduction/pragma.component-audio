@@ -139,6 +139,6 @@ what the default settings must achieve *without* the ladder stepping down.
 |---|---|
 | Real-time worker threads for the mixer | the component owns one thread (#9); the Ambisonic bus and HDR culling remove most per-voice cost instead. Revisited with measurements after M10 |
 | Mixing ahead on the pool (render-ahead) | pool tasks are not real-time: a long frame task would become a dropout, and the extra blocks of buffering add latency |
-| Runtime SIMD dispatch, hand-written intrinsics | needs `unsafe` (#32); auto-vectorized SoA first, measured |
+| Runtime SIMD dispatch, hand-written intrinsics | deferred, no longer ruled out: the owner now allows narrowly scoped `unsafe` for measured optimizations (coordinator workspace `AGENTS.md`, "Component unsafe budgets"). Candidates are the partitioned convolution and HRTF filtering hot loops once M2 benches exist. Conditions: auto-vectorized SoA measured first as the safe reference; a decision amending #18 and #32 with the results, exact sites and per-file counts; `std::arch` paths in a dedicated crate behind the safe DSP API; the same arithmetic order as the scalar path so the parity goldens (#7, #30) still pass; Miri on the scalar fallback and equivalence tests against it |
 | Fixed-point or `f16` processing | precision loss in feedback filters and reverbs; parity with the goldens would break |
 | Lower internal sample rate for distant voices only | resampling per voice costs more than it saves at these voice counts; 24 kHz is offered globally for the `Low` preset instead (O17) |
