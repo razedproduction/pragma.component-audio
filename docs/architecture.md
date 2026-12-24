@@ -58,7 +58,7 @@ pragma_core (1.x)          thread pool, frame graph, async tasks
 | 1 | `pragma_audio_device` | `AudioDevice`, backends, the output thread pulling a `RenderSource`, recovery, rate and period adaptation |
 | 2 | `pragma_audio_dsp` | audio buffers, bands, IIR, delays, windows, speaker layouts, models, HRTF, every effect |
 | 3 | `pragma_audio_acoustics` | `AcousticRayTracer`, acoustic scene, BVH, materials, simulators, probes, pathing, baking, serialization, medium and atmosphere |
-| 3 | `pragma_audio_synth` | modal models and resonator banks, impact / friction / rolling / fracture / joint / bubble / wind excitations |
+| 3 | `pragma_audio_synth` | modal models and resonator banks, impact / friction / rolling / fracture / joint / bubble / wind excitations; sound graphs (M6b, #60) |
 | 4 | `pragma_audio_gpu` | optional GPU workloads on `pragma_rhi`: baking, real-time reflections, IR reconstruction, tail convolution, occlusion at scale (`docs/gpu.md`) |
 | 4 | `pragma_audio_mixer` | `Mixer`, voices (clip, stream, synthesized), the propagation delay line, the voice chain, buses, the reflection mix, limiter, governor |
 | 5 | `pragma_audio` | `AudioEngine`, its frame-graph tasks, the glue between physics, acoustics, synthesis and mixer, facade |
@@ -246,6 +246,9 @@ Sources: clips, streams, and synthesized physical sounds (contact, structural, f
 listener, like every other voice. Per sound and per category instance limits apply, and identical
 sounds started together at one place merge into one voice (#47).
 
+One closed interface serves every kind of source: fill a block from preallocated state, report the
+end, seek or skip while virtual, take a ladder step. **Sound graphs** (M6b, §5.6) are one more kind.
+
 - **States**: `Pending` (waiting for its sample time or its stream's pre-roll) → `Playing` ↔
   `Virtual` → `Stopping` (fade) → released to the graveyard.
 - **Real or virtual** is decided on the game side each tick (#25): audibility = estimated
@@ -287,6 +290,27 @@ and swaps all voices' binaural effects at one block with a crossfade.
 | A stream block is not ready | the stream ring is empty | that voice plays silence with a short fade, `stream_underflows` += 1; others are unaffected |
 | The command or param queue is full | `push` fails on the game side | kept in the game side's overflow list for the next tick; `queue_backpressure` reported |
 | Denormals | — | filter and reverb states flushed below 1e-15 once per block (#12) |
+
+### 5.6 Sound graphs (`pragma_audio_synth::graph`, M6b, DECISIONS #60)
+
+For sounds that physics does not give: engines, electricity, weapons with variation, interfaces.
+
+```
+SoundGraphDesc (data: nodes, links, parameters, outputs)
+  → check  : known nodes, types of links, no cycles, limits; a typed error names the node
+  → compile: a flat list of steps in topological order, buffers assigned, state size and cost known
+  → voice  : preallocated state; per block: ramp the parameters, run the steps, guard (§5.5)
+```
+
+- **Nodes** form a closed set, versioned with the crate. Excitations and modal banks (M6) are nodes
+  too, so that a graph can filter or layer a physical sound.
+- **Parameters** are named, typed and have a range; names are resolved to indices at load.
+- **Feedback** needs a delay node of at least one block; any other cycle is an error.
+- **Randomness** comes from the seed of the session and the voice, so replays repeat (#22).
+- **Virtual voices**: a graph says whether it restarts, goes on from its triggers or skips time.
+- **Cost** is estimated at load from the measured cost of each node and counted by the governor.
+  A graph may have a cheaper variant for a lower ladder step.
+- **Editing** is not part of this component. A graph is plain data that a graph editor can write.
 
 ## 6. DSP (`pragma_audio_dsp`, M2, forked)
 

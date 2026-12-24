@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Design of sound graphs, sounds built from DSP nodes with parameters (DECISIONS #60, milestone M6b).
+
 ## [0.0.1] - 2026-12-08
 
 The repository foundation and the design (M0).
