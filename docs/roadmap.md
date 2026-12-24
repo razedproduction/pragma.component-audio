@@ -13,6 +13,7 @@ milestones that need it, so the first sound plays before the propagation is fork
 | M4 | 0.4.0 | Geometry: scene, BVH, occlusion and transmission every tick; the 2D mode |
 | M5 | 0.5.0 | Reflections, reverb, pathing, probes, baking |
 | M6 | 0.6.0 | Physical sound: contact synthesis, propagation delay and Doppler, atmosphere, media |
+| M6b | 0.6.x | Sound graphs: sounds built from DSP nodes with parameters |
 | M7 | 0.7.0 | OS devices and recovery; streaming; FLAC and Vorbis |
 | M8 | 0.8.0 | Bridges: pragma physics, pragma_ecs |
 | M9 | 0.9.0 | GPU acceleration on `pragma_rhi`: baking, reflections, tail convolution |
@@ -72,6 +73,8 @@ and has a bench.
 - [ ] Mixer: block loop, voices (real / virtual, priorities, stealing, fades, sample-accurate
       start), the voice chain with direct effect and binaural / panning, buses with ducking,
       limiter, the per-voice guard and quarantine, `catch_unwind` second line
+- [ ] One closed voice source interface for clips, streams and synthesized sounds, with room for sound
+      graphs (#60)
 - [ ] The governor and the quality ladder (voice steps)
 - [ ] `AudioEngine`: the five frame-graph tasks (`audio.physics` with game-fed events until M6),
       authoritative state, mixer rebuild and swap, lifecycle and shutdown order (#51), `AudioReport`
@@ -155,6 +158,25 @@ ramp, rolling into water) sounds right with the base set alone and better with e
 capability switched on at run time, and at full capabilities sounds as it moves — different for every mass, speed, material and
 shape — with no recorded clip, deterministic on 1 and N workers.
 
+## M6b — Sound graphs (0.6.x)
+
+Design: architecture §5.6, DECISIONS #60. Needs the mixer (M3) and the synthesis of M6. M7 does not
+wait for it.
+
+- [ ] `SoundGraphDesc`: nodes, links, named parameters; checks with typed errors; limits in
+      `AudioLimits`; a versioned data format, fuzzed
+- [ ] The compiler into a flat list of steps with a fixed state size and an estimated cost
+- [ ] The base nodes: oscillators, noise, clip player, envelopes, filters, gain and mix, math, seeded
+      random choice, triggers, delay, and the excitations and modal banks of M6
+- [ ] Graph voices in the mixer: own slots, ramped parameters, sample-accurate triggers, virtual
+      voices, ladder steps, the guard
+- [ ] Tests: no allocation in a block, equal output on 1 and N workers and in replay, each node
+      against a plain reference, hostile graphs, cost against the estimate
+- [ ] Examples: an engine that follows its speed, and a weapon whose shots differ
+
+**Done when** an engine sound follows its speed without steps or clicks, 32 graph voices stay within a
+budget fixed by measurement, and a broken or too costly graph is an error at load, never a glitch.
+
 ## M7 — Devices, streaming, codecs (0.7.0)
 
 - [ ] WASAPI backend (shared, event-driven, device-change notifications, MMCSS); ALSA loaded at
@@ -213,7 +235,7 @@ component, hand-written SIMD after profiling (architecture §16).
 
 ## Out of scope
 
-Authoring tools and sound banks, scripting of audio events, music sequencing, voice chat and
+Authoring tools (an editor for sound graphs too) and sound banks, scripting of audio events, music sequencing, voice chat and
 capture, plugin hosting (VST/CLAP), the C API of Steam Audio, Steam Audio's GPU backends
 (DECISIONS #1, #29).
 
