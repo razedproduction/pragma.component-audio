@@ -74,7 +74,8 @@ everything whose deadline is the next block.
 - **Ray traversal**: a compute BVH traversal over the forked BVH's layout (bounded depth, a fixed
   stack per invocation, DECISIONS #31) works on every adapter, software ones included; hardware ray
   queries over acceleration structures are used when the adapter and `pragma_rhi` support them
-  (RHI addition A1), with the same results up to tie-breaking (§5).
+  (RHI addition A1), with the same results up to tie-breaking (§5). The developer chooses among CPU, compute and hardware, or
+  leaves it to `Auto`, which takes compute only where it is measured to be faster (DECISIONS #63).
 - **Energy fields**: rays write per-workgroup partial sums; an ordered reduction pass combines them
   (§5). Shapes and bins as the CPU's (time bins × 3 bands × SH channels).
 - **Reconstruction**: Steam Audio's reconstructor per source and channel with noise generated from
@@ -83,7 +84,7 @@ everything whose deadline is the next block.
 - **Tail convolution**: uniformly partitioned in large blocks (8 192 frames), frequency-domain
   delay line on the GPU; the CPU convolution covers the head as today (non-uniform partitioning
   split across devices).
-- **Shaders**: WGSL compiled through `pragma_rhi`'s pipeline cache on the executor at startup
+- **Shaders**: Slang, compiled through `pragma_rhi`'s pipeline cache on the executor at startup
   (prewarm, DECISIONS #51).
 
 ## 5. Determinism
@@ -101,7 +102,7 @@ everything whose deadline is the next block.
 
 ## 6. Budget and scheduling (DECISIONS #58)
 
-- The engine sets `GpuBudget` per frame (default 1 ms of GPU time), measured with timestamp
+- The developer sets the share of audio, the engine hands it over as `GpuBudget` per frame (default 1 ms of GPU time, DECISIONS #64), measured with timestamp
   queries (RHI addition A2); slices are sized so a dispatch stays under 1 ms (far below driver
   timeouts) and the frame's slices under the budget. When the renderer reports itself GPU-bound,
   audio's budget halves; at zero only W4's standby path plays.
@@ -124,23 +125,25 @@ everything whose deadline is the next block.
 Each lands in `pragma_rhi` first, as a minor release with its own decision record, validation and
 tests (as the renderer's RHI additions do):
 
-| # | Addition | Why | wgpu basis |
+The last column is of the time of wgpu, which `pragma_rhi` 2.0 no longer has; A2, A3 and A5 to A8 are to be checked against 2.0 before M9.
+
+| # | Addition | Why | wgpu basis (history) |
 |---|---|---|---|
 | A1 | Acceleration structures (BLAS per mesh, TLAS with instances, build and refit) and ray queries in compute shaders | hardware ray tracing for W1, W2, W5 | `EXPERIMENTAL_RAY_QUERY` |
 | A2 | Timestamp queries inside passes, resolved and read back without blocking | the GPU budget (§6) | `TIMESTAMP_QUERY`, `TIMESTAMP_QUERY_INSIDE_PASSES` |
 | A3 | `dispatch_workgroups_indirect` with validation | ray counts decided on the GPU (bounces terminating early) | core |
-| A4 | Subgroup operations in WGSL (optional) | faster reductions and FFT | `SUBGROUP` |
+| A4 | Subgroup operations (optional) | faster reductions and FFT | `SUBGROUP` |
 | A5 | Readback polling that never blocks and reports completion per submission | the `audio.gpu` pump | exists as asynchronous readback; a `try_` form if missing |
 | A6 | Compute-only devices without a surface, several per adapter, each with its own loss reporting | isolation of the audio device | core |
 | A7 | Recording into another component's `CommandGraph` frame (lending a device) | the shared-device mode (§3) | `pragma_rhi`'s existing graph recording |
 | A8 | The null backend validates these commands (it does not execute compute) | headless tests of the recording logic | — |
 
-GPU kernels are tested on real software adapters in CI — WARP on Windows and lavapipe on Linux,
+GPU kernels are tested on real software adapters in CI — lavapipe,
 as `pragma_rhi`'s golden images are — against the CPU oracle.
 
 ## 9. Verification
 
-- Parity: each kernel against the CPU implementation on WARP and lavapipe (energy fields
+- Parity: each kernel against the CPU implementation on lavapipe (energy fields
   `peak_relative(1e-4)`, IRs `peak_relative(1e-4)`, occlusion exact except documented ties).
 - Determinism: the same GPU gives bit-identical energy fields across runs and thread counts.
 - Deadlines: a stalled or slowed GPU (a fake device that delays readbacks) never produces a click or

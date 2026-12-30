@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Design: values from the material passport, sounds of new phenomena and in networked games, ways to trace rays, a ladder ruled by the developer (DECISIONS #61 to #64).
 - Design of sound graphs, sounds built from DSP nodes with parameters (DECISIONS #60, milestone M6b).
 
 ## [0.0.1] - 2026-12-08

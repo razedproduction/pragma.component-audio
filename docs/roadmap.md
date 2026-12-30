@@ -143,7 +143,9 @@ corners, and a failing or late job is never audible as a glitch.
 - [ ] Contact voices in the mixer: own slots, up to two radiators on pooled transient emitters
       (#48), ladder steps (modes 32 → 16 → 8 → clip); vectorized modal banks, excitation tables
       (O13–O14); O(n) contact culling and pair merging (O19)
-- [ ] The acoustic material table with class presets (#53)
+- [ ] The acoustic material table with class presets (#53); mechanical values from the passport where there is one (#61)
+- [ ] N15 to N19: penetration, electricity, fire, rain and thunder, wet and icy steps (#62)
+- [ ] The ladder with limits set by the developer, each step reported (#64)
 - [ ] 2D physics through the contract (`docs/physics.md` §7): lifting, 2D shapes to modal families,
       reflections in a slab (O45)
 - [ ] Propagation delay and Doppler for every spatial voice: taps per path, undelayed
@@ -195,6 +197,7 @@ never stops or crashes the game and the sound comes back by itself.
       component — `AcousticRayTracer` over its colliders (live and snapshots, or the BVH mirror),
       `PhysicsFrame` from its events, the shared material table; the contract tests of
       `docs/physics.md` §6. Depends on the physics component existing (risk R9)
+- [ ] Sound in a world that follows a server, and from recordings (#62). Test: a house falls on the server, the follower hears it
 - [ ] `pragma_audio_ecs` (layer 6): `AudioEmitter`, `AudioListener`, `AudioGeometry` components,
       change-detected systems producing `AudioCommands`
 
@@ -208,7 +211,9 @@ Needs the `pragma_rhi` additions of `docs/gpu.md` §8 (A1–A8), each landed ups
 - [ ] M9b: long-tail convolution with the tail rings and the standby parametric tail (W4);
       occlusion at scale (W5); the shared-device mode
 - [ ] `GpuBudget` with timestamps, sliced dispatches, the GPU ladder, device-loss recovery (#58)
-- [ ] Tests on WARP and lavapipe against the CPU oracle; stalled-GPU and device-loss injection;
+- [ ] The way to trace rays as a setting (DECISIONS #63): CPU, compute, hardware, `Auto`; rays, bounces and period open. Time and
+      result of all three compared on the same scenes; hardware on a card with ray tracing cores
+- [ ] Tests on lavapipe against the CPU oracle; stalled-GPU and device-loss injection;
       benches (rays per second, bake time, tail cost)
 
 **Done when** a level bakes an order of magnitude faster, reflections update for more sources at
@@ -257,4 +262,4 @@ capture, plugin hosting (VST/CLAP), the C API of Steam Audio, Steam Audio's GPU 
 | R12: an optimization leaves the sound wrong (a cached occlusion, a merged voice, a culled event) | every shortcut has a reset condition (`docs/performance.md`); A/B tests render the same session with all optimizations off and compare loudness per band and onset times within tolerance |
 | R13: preallocation for the worst case costs too much memory on small devices | pools sized by `AudioLimits` per preset, reported per pool (#50); the budget in `docs/performance.md` §3 measured in M3/M5 |
 | R14: audio GPU work hurts the renderer's frame or trips driver timeouts | own device, sliced dispatches under 1 ms, `GpuBudget` halved when GPU-bound, timestamps (#58); off by default |
-| R15: the `pragma_rhi` additions (ray queries are experimental in wgpu) arrive late | compute traversal needs only A2–A3 and A5–A6; hardware ray queries are optional (A1); the CPU path is complete without any of it |
+| R15: the `pragma_rhi` additions (ray queries are an optional stage of its roadmap) arrive late | compute traversal needs only A2–A3 and A5–A6; hardware ray queries are optional (A1); the CPU path is complete without any of it |

@@ -57,9 +57,9 @@ Follow `docs/fork.md` §4 for every slice of steam-audio-rust:
 ## GPU work
 
 - Every GPU workload has a CPU implementation; the CPU one is the oracle its tests compare
-  against, on WARP and lavapipe (`docs/gpu.md` §9).
+  against, on lavapipe (`docs/gpu.md` §9).
 - Something missing in `pragma_rhi` is added there first, as a minor release with its own
-  decision record and tests (DECISIONS #59); no wgpu type is reached around the RHI.
+  decision record and tests (DECISIONS #59); no Vulkan type is reached around the RHI.
 - No floating-point atomics; accumulate in fixed point with ordered reductions (DECISIONS #57).
 
 ## The real-time path

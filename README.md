@@ -27,7 +27,7 @@ engine has one scheduler. The single exception here is the real-time output thre
 |---|---|---|
 | [pragma.core](https://github.com/razedproduction/pragma.core) | [`pragma_core`](https://crates.io/crates/pragma_core) | Threads, jobs, the frame graph, async tasks |
 | [pragma.component-ecs](https://github.com/razedproduction/pragma.component-ecs) | [`pragma_ecs`](https://crates.io/crates/pragma_ecs) | Entity Component System: systems run as frame-graph tasks |
-| [pragma.component-rhi](https://github.com/razedproduction/pragma.component-rhi) | [`pragma_rhi`](https://crates.io/crates/pragma_rhi) | Render Hardware Interface (Vulkan, D3D12 via wgpu) |
+| [pragma.component-rhi](https://github.com/razedproduction/pragma.component-rhi) | [`pragma_rhi`](https://crates.io/crates/pragma_rhi) | Render Hardware Interface (native Vulkan) |
 | [pragma.component-renderer](https://github.com/razedproduction/pragma.component-renderer) | `pragma_renderer` | 3D and 2D renderer |
 | **pragma.component-audio** (this repository) | `pragma_audio` | Spatial audio: mixer, HRTF, occlusion, reflections, pathing |
 
@@ -134,7 +134,7 @@ The same rules as pragma.core, checked in CI on every PR:
 
 Windows (WASAPI) and Linux (ALSA, loaded at run time; PipeWire and PulseAudio through their ALSA
 plugins), x86_64; the null and offline devices everywhere, so CI needs no sound card. GPU workloads run on
-Vulkan and D3D12 through `pragma_rhi` and are tested on software adapters (WARP, lavapipe).
+Vulkan through `pragma_rhi` and are tested on software adapters (lavapipe).
 
 ## Documentation
 
