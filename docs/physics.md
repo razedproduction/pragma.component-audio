@@ -45,6 +45,14 @@ developer enabled. A missing optional need never fails anything: it caps the lev
 | N12 | **Fluid events**: splashes (entry velocity, displaced volume), bubbles, flow speed at a point | Solver (fluids) | water sounds | per step | `FluidEvent` |
 | N13 | **Modal data per shape**: vibration modes (frequency, damping, gain per surface point), precomputed by the physics asset pipeline (FEM modal analysis) | Solver (FEM / modal analysis, or an offline asset step) | physically exact impact timbre; without it audio uses an analytic model of the shape (§4.2) | static, per shape asset | `ModalModel` asset |
 | N14 | **Collider shapes** of sounding bodies: shape type (sphere, box, capsule, cylinder, convex, mesh), dimensions, mass | Base | analytic modal models (contact level 2), the effective mass of impacts | on creation | `BodyShape` in `BodyState` |
+| N15 | **Penetration and ricochet**: point, material, energy lost, passed or bounced | Solver (Physis S26) | hits through walls, whining ricochets | per step | `StructuralEvent` |
+| N16 | **Electricity**: discharge (ends, energy), current through a body | Solver (S25) | crackle, hum | per step | `ElectricEvent` |
+| N17 | **Fire**: burning power by place | Solver (S9) | roar and crackle of fire | per tick, merged by place | `FireSource` |
+| N18 | **Weather**: rate and kind of precipitation, lightning (time, path, energy) | Solver (S22) or game settings | rain on the materials it falls on, thunder after its travel time | per tick (slow) | in `Atmosphere`, `LightningEvent` |
+| N19 | **Surface state** of a contact: wet, ice, snow | Solver (S24) | steps in a puddle, on snow and ice | per contact | optional field of `ContactEvent` |
+
+**A world that follows a server** (DECISIONS #62) gives N5 from contacts it finds itself, for sound and looks only, and N9 from
+the breaks the server sent. **A recording** gives the events stored in it.
 
 What audio does **not** need from physics: forces back into the world (sound pressure does not
 move bodies), collision response tuned for audio, or a separate acoustic mesh pipeline — the
@@ -69,6 +77,10 @@ cost column is per active sound or per tick.
 | Structure | clip bursts on fracture and constraint breaks | modal impacts per piece, creaks from joint load | soft-body and cloth sounds from deformation energy | N9 base (1); N9 pieces, N11 (2); N9 deformation (3) | bounded by the contact budget |
 | Fluids | splash clips from entry speed | bubble synthesis (Minnaert), flow noise | — | N12 | bounded by the contact budget |
 | Wind | noise from the listener's own speed through still air | wind noise from the listener's speed relative to the global wind | from the local wind field | N6 (1); settings or N8 (2); N8 field (3) | one voice |
+| Penetration | clip by material | modal impact by energy, ricochet tone from the speed | — | N15 | bounded by the contact budget |
+| Electricity | clip for each discharge | synthesis from energy and length, hum from current | — | N16 | bounded by the contact budget |
+| Fire | loop, gain from power | noise and crackle from power and material | — | N17 | one voice per merged source |
+| Rain, thunder | loops, clip with delay | rain by the materials around the listener, thunder along the path | — | N18; N1 (2) | a few voices |
 
 **Resolution.** `PhysicalSoundSettings` holds the requested level per phenomenon, or a preset —
 `Auto` (default: the highest the physics provides), `Minimal`, `Standard`, `Full`. The bridge

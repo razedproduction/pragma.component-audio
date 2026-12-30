@@ -509,7 +509,7 @@ the CPU budgets per stage and the ideas rejected so far are in `docs/performance
 | Physical sound | analytic modal frequencies, energy scaling, onset timing ± 1 sample, Doppler within 0.5 %, contact storms (`docs/physics.md` §6) | M6 |
 | Physics contract | bridge contract tests: deterministic, allocation-free, thread-safe queries; snapshots valid while the world steps | M8 |
 | 2D | panning without jumps across the whole screen, in-plane distance laws, extruded scenes against the same scene modelled in 3D, determinism | M4, M6 |
-| GPU | kernels against the CPU oracle on WARP and lavapipe, deadlines with a stalled GPU, device loss at every stage, budget held (`docs/gpu.md` §9) | M9 |
+| GPU | kernels against the CPU oracle on lavapipe, deadlines with a stalled GPU, device loss at every stage, budget held (`docs/gpu.md` §9) | M9 |
 | Speed | `criterion` benches, bench gate on PRs (as pragma.core) | M10 |
 | API stability | `cargo semver-checks` | M10 |
 
